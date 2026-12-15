@@ -1,0 +1,296 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace AnnualPartyLottery
+{
+    // One shared UI mesh. Positions use the same 1920x1080 design space as the
+    // stage. The light and its name sample the same arrival time and target.
+    [RequireComponent(typeof(CanvasRenderer))]
+    internal sealed class WinnerLights : MaskableGraphic
+    {
+        private static readonly Vector2 Center = new Vector2(960, 632);
+        private static readonly Color Amber = new Color(1, .48f, .08f);
+        private static readonly Color Gold = new Color(1, .80f, .36f);
+        private static readonly Color WhiteGold = new Color(1, .98f, .84f);
+        private int count, columns;
+        private float elapsed, interval, flight, fade, scale;
+        private VertexHelper mesh;
+
+        internal void Configure(int size, int across, float stagger, float seconds)
+        {
+            count = size;
+            columns = across;
+            interval = Mathf.Min(stagger, .6f * seconds / Mathf.Max(count - 1, 1));
+            float window = seconds - (count - 1) * interval;
+            flight = window * (count == 1 ? .28f : .50f);
+            fade = window - flight;
+        }
+
+        internal void Sample(float seconds)
+        {
+            elapsed = seconds;
+            SetVerticesDirty();
+        }
+
+        internal float Appearance(int i) => Mathf.Clamp01((elapsed - i * interval - flight) / fade);
+
+        private Vector2 Target(int i)
+        {
+            int row = i / columns, rowSize = Mathf.Min(columns, count - row * columns);
+            float x = 960 + (i % columns - .5f * (rowSize - 1)) * (columns == 4 ? 406 : 336);
+            return new Vector2(x, count == 1 ? 606 : count <= columns ? 652 : 519 + row * 205);
+        }
+
+        internal Rect Slot(int i)
+        {
+            var center = Target(i);
+            float w = count == 1 ? 1260 : columns == 4 ? 380 : 317;
+            float h = count == 1 ? 340 : count == 5 ? 180 : 152;
+            return UiKit.Area(center.x - w / 2, center.y - h / 2, w, h);
+        }
+
+        protected override void OnPopulateMesh(VertexHelper helper)
+        {
+            helper.Clear();
+            if (count == 0) return;
+            mesh = helper;
+            scale = rectTransform.rect.width / 1920f;
+            // Tapering filigree either side of the award title.
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var end = new Vector2(960 + side * 372, 334);
+                float a = Mathf.SmoothStep(0, 1, elapsed / .42f);
+                Line(end, end + Vector2.right * side * 283, 1.8f, Gold, a, 0);
+                Star(end, 11, a);
+            }
+            if (count == 1) Finale();
+            else
+            {
+                if (count != 5)
+                    Glow(Center, 275, 218, Amber, .86f * (1 - Mathf.SmoothStep(0, 1, elapsed / (flight + interval * count))));
+                for (int i = 0; i < count; i++) Trace(i);
+            }
+        }
+
+        private void Trace(int index)
+        {
+            bool five = count == 5;
+            var end = Target(index);
+            float offset = Mathf.Abs(index - 2);
+            var start = five ? new Vector2(end.x, 425 + 27 * offset + 31 * Mathf.Max(0, offset - 1)) : Center;
+            float u = (elapsed - index * interval) / flight;
+            float arrival = Appearance(index);
+            if (five)
+            {
+                float pulse = 1 - Mathf.SmoothStep(0, 1, u);
+                Glow(start, 100, 100, Amber, .89f * pulse);
+                Glow(start, 44, 44, WhiteGold, pulse);
+                if (pulse > .001f)
+                {
+                    var prev = start + new Vector2(35,-9);
+                    for (int k=1; k<=32; k++)
+                    {
+                        var dir = Unit(k*Mathf.PI/16);
+                        var p = start + new Vector2(dir.x*35,dir.y*18-dir.x*9);
+                        Line(prev,p,2.5f,Gold,pulse,pulse);
+                        prev=p;
+                    }
+                }
+                Star(start, 11 + 20 * pulse, .9f);
+            }
+            if (u < 0) return;
+            if (five && u < .86f) LaunchSparkles(start, index, u / .86f);
+            if (u < 1.55f)
+            {
+                float bend = five ? 41 : count == 8 ? 207 : 153;
+                var arc = five ? Vector2.right * (index % 2 == 0 ? bend : -bend) :
+                    new Vector2((end.x > 960 ? -1 : 1) * 67, index < columns ? -bend : bend);
+                float t = Mathf.Min(1, u);
+                float alpha = 1 - Mathf.SmoothStep(0, 1, (u - 1) / .55f);
+                var prev = start;
+                for (int k = 0; k <= 26; k++)
+                {
+                    float f = k / 26f;
+                    float p = Mathf.Lerp(Mathf.Max(0, u - .72f), t, f);
+                    var point = Vector2.Lerp(start, end, p) + arc * Mathf.Sin(p * Mathf.PI);
+                    if (k > 0)
+                    {
+                        float light = f * f * alpha;
+                        Line(prev, point, 22 * f, Amber, light * .14f, light * .14f);
+                        Line(prev, point, 7 * f, Gold, light * .55f, light * .55f);
+                        Line(prev, point, 2.6f * f, WhiteGold, light, light);
+                        if (k % 3 == 0)
+                            Star(point + 19 * Unit(k * 2.4f + index) * (1 - f), 3, light);
+                    }
+                    prev = point;
+                }
+                Glow(prev, 86, 76, Amber, alpha);
+                Star(prev, 31, alpha);
+            }
+            if (arrival <= 0) return;
+            float lit = Mathf.SmoothStep(0, 1, arrival * 2);
+            float width = columns == 4 ? 184 : 151;
+            Glow(end, width * 1.5f, 129, new Color(.24f, .01f, .02f), lit);
+            Glow(end, width, 112, Amber, .52f * (1 - arrival));
+            Plinth(end + Vector2.up * (five ? 83 : 70), width, lit);
+            if (five)
+            {
+                var top = end - Vector2.up * 88;
+                Line(start, top, 1.7f, Gold, lit, 0);
+                Glow(top, 100, 130, Amber, .32f * lit);
+                for (int sign = -1; sign <= 1; sign+=2)
+                {
+                    var prev = top;
+                    for (int j=1; j<=26; j++)
+                    {
+                        float s = j*Mathf.PI/26;
+                        var p = end + new Vector2(sign*151*Mathf.Sin(s),-86*Mathf.Cos(s));
+                        float opacity = lit*(.48f-.38f*Mathf.Sin(s));
+                        Line(prev,p,1.8f,Gold,opacity,opacity);
+                        prev = p;
+                    }
+                    Star(end+Vector2.right*(sign*151), 9, lit);
+                }
+            }
+        }
+
+        private void LaunchSparkles(Vector2 at, int index, float t)
+        {
+            float spread = t * (2 - t);
+            float light = Mathf.SmoothStep(0, 1, t * 12) * (1 - Mathf.SmoothStep(0, 1, t));
+            float radius = 24 + 102 * spread;
+            var previous = at + Vector2.right * radius;
+            for (int k = 1; k <= 40; k++)
+            {
+                var dir = Unit(k * Mathf.PI * .05f);
+                dir.y *= .46f;
+                var point = at + dir * radius;
+                Line(previous, point, 8, Amber, .32f * light, .32f * light);
+                Line(previous, point, 2, WhiteGold, light, light);
+                previous = point;
+            }
+            for (int k = 0; k < 21; k++)
+            {
+                var dir = Unit(k * 2.4f + index + .22f * spread);
+                dir.y *= .39f;
+                var tip = at + dir * (14 + (71 + k * 17 % 58) * spread);
+                Line(tip - dir * (32 * (1 - t)), tip, 2.7f, Gold, 0, light);
+                Star(tip, 6 + k % 7, light);
+            }
+        }
+
+        private void Plinth(Vector2 center, float radius, float alpha)
+        {
+            Glow(center, radius * 1.1f, 42, Amber, .51f * alpha);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var end = center + Vector2.right * side * radius * alpha;
+                Line(center, end, 2.4f, Gold, alpha, 0);
+                Line(center, end, 9, Amber, alpha * .16f, 0);
+            }
+            Star(center, 8, alpha);
+        }
+
+        private void Finale()
+        {
+            float t = Appearance(0);
+            var at = Vector2.Lerp(Center, Target(0), Mathf.SmoothStep(0, 1, elapsed / flight));
+            float flare = 1 - Mathf.SmoothStep(0, 1, t * 2);
+            Glow(at, 724, 320, Amber, .29f + .64f * flare);
+            Glow(at, 372, 76, WhiteGold, flare);
+            Star(at, 101, flare);
+            float open = Mathf.SmoothStep(0, 1, elapsed / (flight + .65f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Twin rising gold arcs enclose the name without passing over it.
+                for (int b = 0; b < 2; b++)
+                {
+                    var prev = at;
+                    for (int i = 0; i <= 48; i++)
+                    {
+                        float u = i / 48f;
+                        var point = at + new Vector2(side * (720 + b * 44) * Mathf.Sin(u * 1.75f) * open,
+                            (188 + b * 13) * Mathf.Cos(u * 3.29f));
+                        float a = open * Mathf.Sin(u * Mathf.PI) * (b == 0 ? .88f : .43f);
+                        if (i > 0) Line(prev, point, b == 0 ? 2 : 1.2f, Gold, a, a);
+                        if (i % 8 == 0) Star(point, i == 24 ? 18 : 6, a);
+                        prev = point;
+                    }
+                }
+                for (int i = 0; i < 54; i++)
+                {
+                    float p = i * 2.4f;
+                    float twinkle = .5f + .5f * Mathf.Sin(p + elapsed*3.8f);
+                    var pos = at + new Vector2(side * (423 + 454 * Mathf.Abs(Mathf.Sin(p))), 246 * Mathf.Cos(4.3f * p)+twinkle*16);
+                    Star(pos, 3 + i % 7 + twinkle*7, (.25f+.65f*twinkle) * open);
+                }
+                // Two staggered falling sprays of gold foil frame the central name.
+                for (int i=0; i<92; i++)
+                {
+                    float t0 = elapsed - .14f - (i%4)*.46f;
+                    float t1 = Mathf.Clamp01(t0 / (1.75f + .13f*(i%6)));
+                    if (t1<=0 || t1>=1) continue;
+                    float p = i*2.4f + side;
+                    float rise = 4*t1*(1-t1);
+                    var point = new Vector2(960 + side*(808 - (174+159*Mathf.Cos(p))*t1 + 88*Mathf.Sin(p+t1*6)),
+                        954 - (475+314*Mathf.Cos(3*p))*rise + 96*t1);
+                    var turn = Unit(p+t1*11);
+                    float w = 1.5f + 4*Mathf.Abs(Mathf.Sin(p+13*t1));
+                    Line(point-turn*8,point+turn*8,w,i%3==0 ? WhiteGold : Gold,.9f*rise,.5f*rise);
+                }
+            }
+            Plinth(at + Vector2.up * 173, 487, open);
+        }
+
+        private static Vector2 Unit(float angle) => new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+
+        private void Star(Vector2 at, float size, float alpha)
+        {
+            if (alpha <= 0) return;
+            for (int i = 0; i < 4; i++)
+            {
+                var direction = Unit(i * Mathf.PI * .5f);
+                Line(at, at + direction * size, size * .26f, Gold, alpha, 0);
+                Line(at, at + direction * size * .63f, size * .10f, WhiteGold, alpha, 0);
+            }
+        }
+
+        private void Glow(Vector2 at, float w, float h, Color tint, float strength)
+        {
+            if (strength <= 0) return;
+            const int steps = 24;
+            for (int j = 0; j <= 4; j++)
+            {
+                float r = j / 4f;
+                tint.a = strength * (1 - r) * (1 - r);
+                for (int i = 0; i <= steps; i++)
+                {
+                    var p = Unit(i * Mathf.PI * 2 / steps);
+                    int v = mesh.currentVertCount;
+                    Add(at + new Vector2(w * p.x, h * p.y) * r, tint);
+                    if (i == 0 || j == 0) continue;
+                    mesh.AddTriangle(v - steps - 2, v - 1, v);
+                    mesh.AddTriangle(v - steps - 2, v, v - steps - 1);
+                }
+            }
+        }
+
+        private void Line(Vector2 a, Vector2 b, float width, Color tint, float start, float end)
+        {
+            var v = b - a;
+            var normal = new Vector2(-v.y, v.x).normalized * (width * .5f);
+            int n = mesh.currentVertCount;
+            tint.a = start;
+            Add(a - normal, tint);
+            Add(a + normal, tint);
+            tint.a = end;
+            Add(b + normal, tint);
+            Add(b - normal, tint);
+            mesh.AddTriangle(n, n + 1, n + 2);
+            mesh.AddTriangle(n, n + 2, n + 3);
+        }
+
+        private void Add(Vector2 p, Color tint) =>
+            mesh.AddVert(new Vector3((p.x - 960) * scale, (540 - p.y) * scale, 0), tint, Vector2.zero);
+    }
+}

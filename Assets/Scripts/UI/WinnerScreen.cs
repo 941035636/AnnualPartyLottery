@@ -1,0 +1,287 @@
+using System;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using static AnnualPartyLottery.UiKit;
+
+namespace AnnualPartyLottery
+{
+    public sealed class WinnerScreen : MonoBehaviour
+    {
+        private const int PageSize = 10;
+
+        [SerializeField] private TMP_Text award, prize, pageCaption, prizeMark;
+        [SerializeField] private RawImage prizeImage;
+        [SerializeField] private RectTransform[] cards;
+        [SerializeField] private RectTransform headline;
+        [SerializeField] private TMP_Text[] names, identities;
+        [field: SerializeField] public Button Previous { get; private set; }
+        [field: SerializeField] public Button Next { get; private set; }
+        [field: SerializeField] public Button Continue { get; private set; }
+        [field: SerializeField] public RawImage Celebration { get; private set; }
+
+        private LotteryRoundResult result;
+        private IReadOnlyCollection<string> duplicateNames;
+        private int page;
+        private int visible;
+        private float cardEntrance, titleAt;
+        private int forcedColumns;
+        private const float ManualEntrance = .54f;
+        private float stagger;
+        private WinnerLights lights;
+        private readonly CanvasGroup[] cardOpacity = new CanvasGroup[PageSize];
+        private CanvasGroup headlineOpacity, awardOpacity, buttonOpacity;
+        private float revealSeconds;
+
+        internal static bool HasPrizeName(string value) =>
+            !string.IsNullOrWhiteSpace(value) && value.Trim() != "待配置";
+
+        public void Build(UiKit ui)
+        {
+            Glow(transform, "Ceremony Light", Area(185, -50, 1550, 1060), new Color(1, .49f, .18f, .75f));
+            var rays = Place(transform, "Golden Rays", Area(300, -185, 1320, 1320)).gameObject.AddComponent<GalaSunburst>();
+            rays.color = new Color(1, .56f, .22f, .48f);
+            rays.raycastTarget = false;
+            Celebration = ui.Picture(transform, "Celebration Particles", Area(130, -20, 1660, 1106));
+            Celebration.enabled = false;
+            Celebration.raycastTarget = false;
+            headline = Place(transform, "Celebration Headline", Area(286, 73, 1348, 175));
+            ui.Label(headline, "Title Relief", Part(.002f, .025f, 1, 1), "恭喜中奖", 136,
+                new Color(.23f, .047f, .052f)).characterSpacing = 13;
+            Gild(ui.Label(headline, "Congratulations", ScreenRect, "恭喜中奖", 136, Ivory), 13);
+            Fill(transform, "Title Rule", Area(810, 253, 300, 2), Gold);
+            Glow(transform, "Award Glow", Area(494, 253, 932, 204), new Color(1, .65f, .29f, .46f));
+            var info = Card(transform, "Award Summary", Area(606, 283, 708, 136), Surface);
+            Trim(info, .62f);
+            var art = Place(info, "Prize Frame", Part(.045f, .12f, .19f, .76f));
+            prizeMark = ui.Label(art, "Placeholder", ScreenRect, "礼", 47, Gold);
+            prizeImage = ui.Picture(art, "Prize Picture", ScreenRect);
+            prizeImage.gameObject.SetActive(false);
+            award = Gild(ui.Label(info, "Award", Part(.27f, .13f, .68f, .38f), "", 48, Ivory, TextAlignmentOptions.Left));
+            prize = ui.Label(info, "Prize", Part(.27f, .55f, .68f, .28f), "", 28, Muted, TextAlignmentOptions.Left);
+            var grid = Place(transform, "Winner Grid", Area(116, 465, 1688, 334));
+            cards = new RectTransform[PageSize];
+            names = new TMP_Text[PageSize];
+            identities = new TMP_Text[PageSize];
+            for (var i = 0; i < PageSize; i++)
+            {
+                cards[i] = Card(grid, "Winner " + (i + 1), ScreenRect, new Color(.29f, .065f, .091f, .96f));
+                Glow(cards[i], "Card Glow", ScreenRect, new Color(1, .43f, .17f, .38f));
+                Trim(cards[i], .86f);
+                names[i] = ui.Label(cards[i], "Name", Part(.055f, .13f, .89f, .71f), "", 70, Ivory);
+                identities[i] = ui.Label(cards[i], "Identity", Part(.06f, .64f, .88f, .24f), "", 25, Muted);
+                cards[i].gameObject.SetActive(false);
+            }
+
+            Previous = ui.Button(transform, "Previous Page", Area(648, 815, 168, 60), "上一页");
+            pageCaption = ui.Label(transform, "Pagination", Area(829, 815, 262, 60), "", 27, Gold);
+            Next = ui.Button(transform, "Next Page", Area(1104, 815, 168, 60), "下一页");
+            Continue = ui.Button(transform, "Continue Draw", Area(782, 913, 356, 90), "继续抽奖", true);
+        }
+
+        private static void Trim(Transform parent, float opacity)
+        {
+            var trim = Place(parent, "Gold Corners and Sheen", ScreenRect).gameObject.AddComponent<GalaCardTrim>();
+            trim.color = new Color(1, .76f, .36f, opacity);
+            trim.raycastTarget = false;
+        }
+
+        private void OnEnable()
+        {
+            titleAt = Time.unscaledTime;
+            headline.localScale = Vector3.one * .70f;
+            Continue.interactable = false;
+        }
+
+        public void Show(LotteryRoundResult committed, IReadOnlyCollection<string> duplicates, Texture artwork)
+        {
+            Show(committed, duplicates, artwork, null);
+        }
+
+        internal void Show(LotteryRoundResult committed, IReadOnlyCollection<string> duplicates, Texture artwork,
+            IAwardCeremony ceremony)
+        {
+            result = committed;
+            duplicateNames = duplicates;
+            forcedColumns = ceremony?.ResultColumns ?? 0;
+            stagger = ceremony?.ResultStagger ?? .055f;
+            revealSeconds = ceremony?.RevealSeconds ?? 0;
+            page = 0;
+            award.text = result.Round.Award.Name;
+            bool publicCeremony = ceremony != null;
+            bool hasPrize = !publicCeremony || HasPrizeName(result.Round.Award.Prize);
+            prize.text = hasPrize ? result.Round.Award.Prize : "";
+            prizeMark.enabled = !publicCeremony && artwork == null;
+            prizeImage.gameObject.SetActive(artwork != null);
+            Display(prizeImage, artwork, 1);
+            bool centered = publicCeremony && artwork == null;
+            award.alignment = centered ? TextAlignmentOptions.Center : TextAlignmentOptions.Left;
+            Fit(award.rectTransform, centered ? Part(.08f, hasPrize ? .13f : .20f, .84f, hasPrize ? .38f : .60f) :
+                Part(.27f, .13f, .68f, .38f));
+            prize.alignment = centered ? TextAlignmentOptions.Center : TextAlignmentOptions.Left;
+            Fit(prize.rectTransform, centered ? Part(.08f, .55f, .84f, .28f) : Part(.27f, .55f, .68f, .28f));
+            if (publicCeremony)
+                PrepareCelebration();
+            ShowPage();
+        }
+
+        // The operating mode is fixed at startup. Reuse the serialized labels and
+        // controls, only replacing the old panel decorations on the automatic stage.
+        private void PrepareCelebration()
+        {
+            if (lights != null) return;
+            lights = Place(transform, "Lucky Light Streams", ScreenRect).gameObject.AddComponent<WinnerLights>();
+            lights.raycastTarget = false;
+            lights.transform.SetSiblingIndex(Celebration.transform.GetSiblingIndex() + 1);
+            headlineOpacity = headline.gameObject.AddComponent<CanvasGroup>();
+            buttonOpacity = Continue.gameObject.AddComponent<CanvasGroup>();
+            var summary = (RectTransform)award.transform.parent;
+            awardOpacity = summary.gameObject.AddComponent<CanvasGroup>();
+            OpenEdges(summary);
+            Fit(summary, Area(606, 266, 708, 136));
+            Fit((RectTransform)cards[0].parent, ScreenRect);
+            transform.Find("Title Rule").gameObject.SetActive(false);
+            var rays = transform.Find("Golden Rays").GetComponent<GalaSunburst>();
+            Fit(rays.rectTransform, Area(100, -238, 1720, 1720));
+            rays.color = new Color(1, .58f, .18f, .24f);
+            for (int i = 0; i < cards.Length; i++)
+            {
+                OpenEdges(cards[i]);
+                cards[i].Find("Card Glow").gameObject.SetActive(false);
+                cardOpacity[i] = cards[i].gameObject.AddComponent<CanvasGroup>();
+                names[i].fontSizeMin = 14;
+            }
+        }
+
+        private static void OpenEdges(RectTransform frame)
+        {
+            frame.GetComponent<GalaSurface>().enabled = false;
+            frame.Find("Surface").gameObject.SetActive(false);
+            frame.Find("Gold Corners and Sheen").gameObject.SetActive(false);
+        }
+
+        public void Page(int direction)
+        {
+            if (result == null)
+                return;
+            var next = page + direction;
+            if (next < 0 || next >= (result.Winners.Count + PageSize - 1) / PageSize)
+                return;
+            page = next;
+            ShowPage();
+        }
+
+        public void SetSaveMessage(string message)
+        {
+            Continue.GetComponentInChildren<TMP_Text>(true).text = message;
+        }
+
+        private void ShowPage()
+        {
+            var pages = (result.Winners.Count + PageSize - 1) / PageSize;
+            var start = page * PageSize;
+            var count = Math.Min(PageSize, result.Winners.Count - start);
+            visible = count;
+            cardEntrance = -1;
+            var columns = forcedColumns > 0 ? Math.Min(forcedColumns, count) :
+                count <= 3 ? count : count == 4 ? 2 : count <= 6 ? 3 : 5;
+            if (lights != null)
+                lights.Configure(count, columns, stagger, revealSeconds);
+            var twoRows = count > columns;
+            float width = columns == 1 ? .48f : columns == 2 ? .34f : columns == 3 ? .273f : .181f;
+            float height = twoRows ? .467f : .73f;
+            const float gap = .018f;
+            for (var i = 0; i < cards.Length; i++)
+            {
+                cards[i].gameObject.SetActive(i < count);
+                if (i >= count)
+                    continue;
+
+                int row = i / columns;
+                int inRow = Math.Min(columns, count - row * columns);
+                float rowWidth = inRow * width + (inRow - 1) * gap;
+                Fit(cards[i], Part((1 - rowWidth) / 2 + (i % columns) * (width + gap),
+                    twoRows ? .01f + row * (.98f - height) : (1 - height) / 2, width, height));
+
+                var person = result.Winners[start + i];
+                var needsId = System.Linq.Enumerable.Contains(duplicateNames, person.Name);
+                names[i].text = person.Name;
+                names[i].fontSizeMax = count == 1 ? 150 : columns == 5 ? 50 : 74;
+                Fit(names[i].rectTransform, Part(.055f, .13f, .89f, needsId ? .49f : .73f));
+                identities[i].text = !needsId ? "" : string.IsNullOrWhiteSpace(person.Department) ?
+                    $"工号 {person.Id}" : $"{person.Department} · {person.Id}";
+                identities[i].gameObject.SetActive(needsId);
+                if (lights != null)
+                {
+                    Fit(cards[i], lights.Slot(i));
+                    names[i].fontSizeMax = count == 1 ? 182 : count == 5 ? 70 : columns == 4 ? 66 : 59;
+                    Gild(names[i], count == 1 ? 6 : 2);
+                    if (count > 1)
+                        names[i].colorGradient = new VertexGradient(Color.white, Ivory, new Color32(255, 213, 140, 255), Ivory);
+                }
+            }
+
+            Previous.gameObject.SetActive(pages > 1);
+            Next.gameObject.SetActive(pages > 1);
+            pageCaption.gameObject.SetActive(pages > 1);
+            Previous.interactable = page > 0;
+            Next.interactable = page + 1 < pages;
+            pageCaption.text = $"{page + 1} / {pages}";
+            if (lights != null) AnimateCelebration(0);
+            else ResizeEntrance(0);
+        }
+
+        private void LateUpdate()
+        {
+            float title = Mathf.Clamp01((Time.unscaledTime - titleAt) / .57f);
+            if (title < 1 || headline.localScale != Vector3.one)
+            {
+                var offset = title - 1;
+                float spring = 1 + 2.62f * offset * offset * offset + 1.62f * offset * offset;
+                headline.localScale = Vector3.one * Mathf.LerpUnclamped(.70f, 1, spring);
+            }
+            if (visible == 0) return;
+            if (cardEntrance < 0) cardEntrance = Time.unscaledTime;
+            float elapsed = Time.unscaledTime - cardEntrance;
+            if (lights != null)
+            {
+                if (!Continue.interactable)
+                    AnimateCelebration(elapsed);
+                return;
+            }
+            float finishAt = ManualEntrance + (visible - 1) * stagger;
+            if (!Continue.interactable && elapsed >= finishAt)
+                Continue.interactable = true;
+            if (elapsed > finishAt && cards[visible - 1].localScale == Vector3.one) return;
+            ResizeEntrance(elapsed);
+        }
+
+        private void AnimateCelebration(float elapsed)
+        {
+            lights.Sample(elapsed);
+            headlineOpacity.alpha = Mathf.SmoothStep(0, 1, elapsed / .32f);
+            awardOpacity.alpha = Mathf.SmoothStep(0, 1, (elapsed - .1f) / .34f);
+            for (int i = 0; i < visible; i++)
+            {
+                float t = lights.Appearance(i);
+                cardOpacity[i].alpha = Mathf.SmoothStep(0, 1, t * 1.45f);
+                float rise = 1 - (1 - t) * (1 - t) * (1 - t);
+                cards[i].localScale = Vector3.one * (.66f + .34f * rise + .045f * Mathf.Sin(t * Mathf.PI));
+            }
+            buttonOpacity.alpha = Mathf.SmoothStep(0, 1, 1 - (revealSeconds - elapsed) / .24f);
+            Continue.interactable = elapsed >= revealSeconds;
+        }
+
+        private void ResizeEntrance(float elapsed)
+        {
+            for (int i = 0; i < visible; i++)
+            {
+                float progress = Mathf.Clamp01((elapsed - i * stagger) / ManualEntrance);
+                cards[i].localScale = Vector3.one * Mathf.Lerp(.64f, 1, 1 - Mathf.Pow(1 - progress, 3));
+            }
+        }
+
+        internal WinnerLeaderboard CreateLeaderboard(Transform parent) => new WinnerLeaderboard(parent, names[0].font);
+    }
+}

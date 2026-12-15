@@ -1,0 +1,6 @@
+[
+  { "id": "fourth", "order": 1, "name": "四等奖", "prize": "待配置", "totalCount": 10, "drawCount": 10, "image": "" },
+  { "id": "third", "order": 2, "name": "三等奖", "prize": "待配置", "totalCount": 8, "drawCount": 8, "image": "" },
+  { "id": "second", "order": 3, "name": "二等奖", "prize": "待配置", "totalCount": 5, "drawCount": 5, "image": "" },
+  { "id": "first", "order": 4, "name": "一等奖", "prize": "待配置", "totalCount": 1, "drawCount": 1, "image": "" }
+]

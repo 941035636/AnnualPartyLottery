@@ -1,0 +1,20 @@
+{
+  "eventId": "annual-party-2027",
+  "companyName": "",
+  "annualTitle": "2027年会盛典",
+  "lotteryTitle": "幸运大抽奖",
+  "runMode": "rehearsal",
+  "allowRepeatWinning": false,
+  "fullscreen": true,
+  "resolutionWidth": 1920,
+  "resolutionHeight": 1080,
+  "backgroundMusic": true,
+  "soundEffect": true,
+  "musicVolume": 0.6,
+  "effectVolume": 0.8,
+  "idleRotationSpeed": 8,
+  "lotteryRotationSpeed": 120,
+  "decelerationDuration": 2.5,
+  "maxVisibleCards": 180,
+  "automaticCeremony": true
+}

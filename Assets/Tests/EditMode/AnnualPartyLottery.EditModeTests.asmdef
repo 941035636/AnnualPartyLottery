@@ -1,0 +1,6 @@
+{
+  "name": "AnnualPartyLottery.EditModeTests",
+  "references": ["AnnualPartyLottery.Runtime"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

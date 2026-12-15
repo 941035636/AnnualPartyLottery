@@ -1,0 +1,5 @@
+{
+  "name": "AnnualPartyLottery.PlayModeTests",
+  "references": ["AnnualPartyLottery.Runtime", "Unity.TextMeshPro", "UnityEngine.UI"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

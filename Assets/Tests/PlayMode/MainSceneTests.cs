@@ -1,0 +1,79 @@
+using System.Collections;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Xml.Linq;
+using NUnit.Framework;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace AnnualPartyLottery.Tests
+{
+    public sealed class MainSceneTests
+    {
+        [UnityTest]
+        public IEnumerator MainLoadsWithAnAspectFitCanvasAndChineseText()
+        {
+            yield return SceneManager.LoadSceneAsync("Main", LoadSceneMode.Single);
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+
+            Assert.That(SceneManager.GetActiveScene().name, Is.EqualTo("Main"));
+            Assert.That(Camera.main, Is.Not.Null);
+            Assert.That(EventSystem.current, Is.Not.Null);
+            var app = Object.FindObjectOfType<AppManager>();
+            Assert.That(app.Configuration.Settings.IsRehearsal, Is.True);
+            Assert.That(app.Configuration.Participants.Count, Is.EqualTo(1000));
+            var scaler = Object.FindObjectOfType<CanvasScaler>();
+            Assert.That(scaler.referenceResolution, Is.EqualTo(new Vector2(1920, 1080)));
+            Assert.That(scaler.uiScaleMode, Is.EqualTo(CanvasScaler.ScaleMode.ScaleWithScreenSize));
+            Assert.That(scaler.screenMatchMode, Is.EqualTo(CanvasScaler.ScreenMatchMode.MatchWidthOrHeight));
+            Assert.That(scaler.matchWidthOrHeight, Is.EqualTo(0.5f));
+
+            var stage = scaler.transform.Find("Stage").GetComponent<RectTransform>();
+            var canvas = scaler.GetComponent<RectTransform>();
+            Assert.That(stage.rect.width / stage.rect.height, Is.EqualTo(16f / 9f).Within(0.001f));
+            Assert.That(stage.rect.width, Is.LessThanOrEqualTo(canvas.rect.width + 0.01f));
+            Assert.That(stage.rect.height, Is.LessThanOrEqualTo(canvas.rect.height + 0.01f));
+
+            var labels = stage.GetComponentsInChildren<TextMeshProUGUI>().Where(label => label.text.Length > 0).ToArray();
+            CollectionAssert.IsSubsetOf(new[] { "2027年会盛典", "幸运大抽奖", "彩排", "开始抽奖" },
+                labels.Select(label => label.text).ToArray());
+            foreach (var label in labels)
+            {
+                label.ForceMeshUpdate();
+                Assert.That(label.font.name, Is.EqualTo("NotoSansSC SDF"));
+                Assert.That(label.font.HasCharacters(label.text, out uint[] missing, false, true), Is.True,
+                    $"Font is missing glyphs for {label.text}: {string.Join(", ", missing ?? new uint[0])}");
+                Assert.That(label.isTextOverflowing, Is.False, label.text);
+                Assert.That(label.textInfo.meshInfo[0].vertexCount, Is.GreaterThan(0), label.text);
+            }
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void RuntimeCanReadAndWriteCompressedXmlWithoutOffice()
+        {
+            const string worksheet = "xl/worksheets/sheet1.xml";
+            XNamespace spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            var cell = new XElement(spreadsheet + "c", new XAttribute("t", "inlineStr"),
+                new XElement(spreadsheet + "is", new XElement(spreadsheet + "t", "001")));
+
+            using (var file = new MemoryStream())
+            {
+                using (var zip = new ZipArchive(file, ZipArchiveMode.Create, true))
+                using (var entry = zip.CreateEntry(worksheet).Open())
+                    cell.Save(entry);
+
+                file.Position = 0;
+                using (var zip = new ZipArchive(file, ZipArchiveMode.Read))
+                using (var entry = zip.GetEntry(worksheet).Open())
+                    Assert.That(XElement.Load(entry).Element(spreadsheet + "is")?.Value, Is.EqualTo("001"));
+            }
+        }
+    }
+}

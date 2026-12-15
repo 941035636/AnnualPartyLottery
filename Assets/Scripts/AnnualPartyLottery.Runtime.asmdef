@@ -1,0 +1,4 @@
+{
+  "name": "AnnualPartyLottery.Runtime",
+  "references": ["Unity.TextMeshPro", "UnityEngine.UI"]
+}
