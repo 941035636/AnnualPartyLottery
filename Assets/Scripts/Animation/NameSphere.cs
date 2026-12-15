@@ -38,6 +38,7 @@ namespace AnnualPartyLottery
         private readonly List<GalaRing> ambientRings = new List<GalaRing>();
         private Vector3[] positions = Array.Empty<Vector3>();
         private NameStarfield starfield;
+        private IdleStarlight starlight;
         private PrizeStage ceremony;
         private Vector3 idleCamera;
         private ParticleSystem starDust;
@@ -107,6 +108,7 @@ namespace AnnualPartyLottery
             if (starfield != null)
             {
                 starDust = CreateStarDust();
+                starlight = new IdleStarlight(field, sparks, RenderLayer);
                 ceremony = new PrizeStage(field, goldShader, composite, RenderLayer);
             }
             burstLeft = MakeCelebrationSide(-1);
@@ -140,6 +142,7 @@ namespace AnnualPartyLottery
                 cameraToField = field.worldToLocalMatrix * viewCamera.transform.localToWorldMatrix;
                 float halfHeight = Mathf.Tan(viewCamera.fieldOfView * Mathf.Deg2Rad / 2);
                 frustum = new Vector2(halfHeight * texture.width / texture.height, halfHeight);
+                starlight.Reset(cameraToField, 540f / halfHeight, count);
                 var emission = starDust.emission;
                 emission.rateOverTime = Mathf.Lerp(24f, 15f, Mathf.InverseLerp(100, 1000, count));
                 starDust.Simulate(7, false, true);
@@ -235,6 +238,7 @@ namespace AnnualPartyLottery
             if (ceremony != null && ceremony.Active)
             {
                 starfield.Advance(Time.unscaledDeltaTime);
+                starlight.Draw(Time.unscaledDeltaTime, starfield);
                 viewCamera.transform.localPosition = idleCamera + Vector3.up * (.38f * starfield.GatherProgress);
                 ceremony.Draw(motion.Frame, starfield, positions, cards, cameraToField, motionTrail, energy);
                 return;
@@ -247,6 +251,7 @@ namespace AnnualPartyLottery
             var textOpacity = (energy != null ? energy.TextOpacity : 1) * releaseMask;
             var cardOpacity = (energy != null ? energy.CardOpacity : 1) * releaseMask;
             starfield?.Advance(Time.unscaledDeltaTime);
+            starlight?.Draw(Time.unscaledDeltaTime, starfield);
             bool showingStarfield = starfield != null && !starfield.HasGathered;
             bool showRings = starfield == null || (!showingStarfield && sample.ChargeProgress > .35f);
             foreach (var ring in ambientRings)
@@ -492,6 +497,7 @@ namespace AnnualPartyLottery
             Destroy(composite);
             Destroy(afterimages);
             motionTrail?.Dispose();
+            starlight?.Dispose();
             ceremony?.Dispose();
         }
     }

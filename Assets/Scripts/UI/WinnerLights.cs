@@ -12,6 +12,8 @@ namespace AnnualPartyLottery
         private static readonly Color Amber = new Color(1, .48f, .08f);
         private static readonly Color Gold = new Color(1, .80f, .36f);
         private static readonly Color WhiteGold = new Color(1, .98f, .84f);
+        private static readonly Color Wine = new Color(.20f, .01f, .025f);
+        private static readonly Vector2[] Circle = UnitCircle();
         private int count, columns;
         private float elapsed, interval, flight, fade, scale;
         private VertexHelper mesh;
@@ -30,6 +32,13 @@ namespace AnnualPartyLottery
         {
             elapsed = seconds;
             SetVerticesDirty();
+        }
+
+        // The hero's name and the host's button stay still for photos. Only the
+        // fine light behind them continues after the last reveal.
+        internal void HoldFinale(float seconds)
+        {
+            if (seconds - elapsed >= .03f) Sample(seconds);
         }
 
         internal float Appearance(int i) => Mathf.Clamp01((elapsed - i * interval - flight) / fade);
@@ -130,14 +139,32 @@ namespace AnnualPartyLottery
             if (arrival <= 0) return;
             float lit = Mathf.SmoothStep(0, 1, arrival * 2);
             float width = columns == 4 ? 184 : 151;
-            Glow(end, width * 1.5f, 129, new Color(.24f, .01f, .02f), lit);
+            Glow(end, width * 1.5f, 134, Wine, lit);
             Glow(end, width, 112, Amber, .52f * (1 - arrival));
             Plinth(end + Vector2.up * (five ? 83 : 70), width, lit);
+            if (count == 8)
+            {
+                // An oblique orbit and two pinpricks recall each branch of the galaxy.
+                var prev = end + new Vector2(181,-29);
+                for (int k = 1; k <= 48; k++)
+                {
+                    var dir = Unit(k * Mathf.PI / 24);
+                    var point = end + new Vector2(181*dir.x, 64*dir.y - 29*dir.x);
+                    float hue = lit * (.11f + .53f * Mathf.Pow(Mathf.Abs(dir.x), 5));
+                    Line(prev, point, 1.65f, Gold, hue, hue);
+                    prev = point;
+                }
+                var axis = Unit((1-arrival)*Mathf.PI + .14f);
+                var offsetPoint = new Vector2(181*axis.x, 64*axis.y - 29*axis.x);
+                Star(end + offsetPoint, 14, lit);
+                Star(end - offsetPoint, 8, lit);
+            }
             if (five)
             {
                 var top = end - Vector2.up * 88;
                 Line(start, top, 1.7f, Gold, lit, 0);
                 Glow(top, 100, 130, Amber, .32f * lit);
+                Star(top, 22, lit);
                 for (int sign = -1; sign <= 1; sign+=2)
                 {
                     var prev = top;
@@ -145,10 +172,12 @@ namespace AnnualPartyLottery
                     {
                         float s = j*Mathf.PI/26;
                         var p = end + new Vector2(sign*151*Mathf.Sin(s),-86*Mathf.Cos(s));
-                        float opacity = lit*(.48f-.38f*Mathf.Sin(s));
-                        Line(prev,p,1.8f,Gold,opacity,opacity);
+                        float opacity = lit*(.79f-.50f*Mathf.Sin(s));
+                        Line(prev,p,2.1f,Gold,opacity,opacity);
+                        Line(prev,p,10,Amber,.17f*opacity,.17f*opacity);
                         prev = p;
                     }
+                    Star(top+new Vector2(sign*35,2), 8, lit);
                     Star(end+Vector2.right*(sign*151), 9, lit);
                 }
             }
@@ -158,12 +187,12 @@ namespace AnnualPartyLottery
         {
             float spread = t * (2 - t);
             float light = Mathf.SmoothStep(0, 1, t * 12) * (1 - Mathf.SmoothStep(0, 1, t));
-            float radius = 24 + 102 * spread;
+            float radius = 24 + 120 * spread;
             var previous = at + Vector2.right * radius;
             for (int k = 1; k <= 40; k++)
             {
                 var dir = Unit(k * Mathf.PI * .05f);
-                dir.y *= .46f;
+                dir.y *= .53f;
                 var point = at + dir * radius;
                 Line(previous, point, 8, Amber, .32f * light, .32f * light);
                 Line(previous, point, 2, WhiteGold, light, light);
@@ -172,8 +201,8 @@ namespace AnnualPartyLottery
             for (int k = 0; k < 21; k++)
             {
                 var dir = Unit(k * 2.4f + index + .22f * spread);
-                dir.y *= .39f;
-                var tip = at + dir * (14 + (71 + k * 17 % 58) * spread);
+                dir.y *= .55f;
+                var tip = at + dir * (14 + (93 + k * 17 % 61) * spread);
                 Line(tip - dir * (32 * (1 - t)), tip, 2.7f, Gold, 0, light);
                 Star(tip, 6 + k % 7, light);
             }
@@ -187,8 +216,10 @@ namespace AnnualPartyLottery
                 var end = center + Vector2.right * side * radius * alpha;
                 Line(center, end, 2.4f, Gold, alpha, 0);
                 Line(center, end, 9, Amber, alpha * .16f, 0);
+                var inset = center + Vector2.right * side * 17;
+                Line(inset, inset + Vector2.up * 6 + Vector2.right * side * 33, 1.8f, Gold, alpha*.86f, 0);
             }
-            Star(center, 8, alpha);
+            Star(center, count == 1 ? 26 : 13, alpha);
         }
 
         private void Finale()
@@ -196,33 +227,32 @@ namespace AnnualPartyLottery
             float t = Appearance(0);
             var at = Vector2.Lerp(Center, Target(0), Mathf.SmoothStep(0, 1, elapsed / flight));
             float flare = 1 - Mathf.SmoothStep(0, 1, t * 2);
-            Glow(at, 724, 320, Amber, .29f + .64f * flare);
+            float breath = .5f + .5f * Mathf.Sin(elapsed*1.32f);
+            Glow(at, 846, 366, Amber, .20f + .06f*breath + .64f*flare);
             Glow(at, 372, 76, WhiteGold, flare);
             Star(at, 101, flare);
             float open = Mathf.SmoothStep(0, 1, elapsed / (flight + .65f));
+            // Dark centre, luminous outer edge. Protect contrast as the flare settles.
+            Glow(at, 746, 249, Wine, .87f*(1-flare));
+            var basePoint = at + Vector2.up*208;
+            Glow(basePoint, 540, 64, Gold, open*(.26f+.08f*breath));
+            Plinth(basePoint, 503, open);
             for (int side = -1; side <= 1; side += 2)
             {
-                // Twin rising gold arcs enclose the name without passing over it.
-                for (int b = 0; b < 2; b++)
-                {
-                    var prev = at;
-                    for (int i = 0; i <= 48; i++)
-                    {
-                        float u = i / 48f;
-                        var point = at + new Vector2(side * (720 + b * 44) * Mathf.Sin(u * 1.75f) * open,
-                            (188 + b * 13) * Mathf.Cos(u * 3.29f));
-                        float a = open * Mathf.Sin(u * Mathf.PI) * (b == 0 ? .88f : .43f);
-                        if (i > 0) Line(prev, point, b == 0 ? 2 : 1.2f, Gold, a, a);
-                        if (i % 8 == 0) Star(point, i == 24 ? 18 : 6, a);
-                        prev = point;
-                    }
-                }
-                for (int i = 0; i < 54; i++)
+                Firework(side, elapsed - (side < 0 ? .49f : .82f));
+                Laurel(at,side,open);
+                float sweep = Mathf.Repeat(elapsed*.23f + .04f*side, 1);
+                var glint = basePoint + Vector2.right * side * 480 * sweep;
+                Star(glint, 13, Mathf.Sin(sweep*Mathf.PI)*open);
+                for (int i = 0; i < 52; i++)
                 {
                     float p = i * 2.4f;
-                    float twinkle = .5f + .5f * Mathf.Sin(p + elapsed*3.8f);
-                    var pos = at + new Vector2(side * (423 + 454 * Mathf.Abs(Mathf.Sin(p))), 246 * Mathf.Cos(4.3f * p)+twinkle*16);
-                    Star(pos, 3 + i % 7 + twinkle*7, (.25f+.65f*twinkle) * open);
+                    float twinkle = .5f + .5f * Mathf.Sin(p + elapsed*1.86f);
+                    float drift = Mathf.Repeat(p*.51f + side*.24f + elapsed*(.036f+.011f*(i%5)),1);
+                    var pos = new Vector2(960 + side * (600 + 293 * Mathf.Abs(Mathf.Sin(p))
+                        + 29*Mathf.Sin(drift*5+p)), 964-846*drift);
+                    float opacity = (.25f+.52f*twinkle) * open * Mathf.Sin(Mathf.PI*drift);
+                    Star(pos, 3 + i%6 + twinkle*5, opacity);
                 }
                 // Two staggered falling sprays of gold foil frame the central name.
                 for (int i=0; i<92; i++)
@@ -239,7 +269,74 @@ namespace AnnualPartyLottery
                     Line(point-turn*8,point+turn*8,w,i%3==0 ? WhiteGold : Gold,.9f*rise,.5f*rise);
                 }
             }
-            Plinth(at + Vector2.up * 173, 487, open);
+        }
+
+        // Fine tapered stems with two-tone folded leaves. The reserved width
+        // for the longest name is 1,121 px, including character spacing.
+        private static Vector2 Stem(Vector2 at, int side, float t) => at +
+            new Vector2(side*(468 + 246*Mathf.Sin(t*2)), 208 - 391*t*(.29f+.71f*t));
+
+        private void Laurel(Vector2 at, int side, float open)
+        {
+            var prev = Stem(at,side,0);
+            float pulse = Mathf.Repeat(elapsed*.21f,1)*1.45f-.22f;
+            for (int i=1; i<=44; i++)
+            {
+                float f = i/44f;
+                float alpha = Mathf.Clamp01((open-f)*4+1) * open;
+                var p = Stem(at,side,f);
+                Line(prev,p,3.6f-f*2,Gold,alpha,alpha);
+                Line(prev,p,12,Amber,alpha*.16f,alpha*.16f);
+                if (i % 3 == 0 && f < .97f)
+                {
+                    var direction = (p-prev).normalized;
+                    var normal = new Vector2(-direction.y,direction.x);
+                    float size = .72f+.28f*Mathf.Sin(f*Mathf.PI);
+                    float shine = Mathf.Clamp01(1-Mathf.Abs(pulse-f)*6);
+                    for (int sign=-1; sign<=1; sign+=2)
+                    {
+                        var tip = p + (direction*45 + normal*sign*36)*size*alpha;
+                        var middle = (p+tip)*.5f;
+                        var fold = (normal*9-direction*sign*7)*size;
+                        var hue = Color.Lerp(Gold,WhiteGold,shine);
+                        hue.a = alpha * (.73f+.25f*shine);
+                        int v = mesh.currentVertCount;
+                        Add(p,hue); Add(middle+fold,hue); Add(tip,hue);
+                        Add(middle-fold,new Color(1,.49f,.08f,alpha*.61f));
+                        mesh.AddTriangle(v,v+1,v+2);
+                        mesh.AddTriangle(v,v+2,v+3);
+                    }
+                    if (shine > 0) Star(p, 15, shine*alpha);
+                }
+                prev = p;
+            }
+            Star(prev,22,open);
+        }
+
+        // Decelerating comets with gravity. The trails fan out above the
+        // laurel, away from the heading, and dissolve before the photo hold.
+        private void Firework(int side, float seconds)
+        {
+            float u = seconds/1.92f;
+            if (u <= 0 || u >= 1) return;
+            var origin = new Vector2(960+side*682, 210+side*24);
+            float flash = Mathf.SmoothStep(0,1,u*22)*(1-Mathf.SmoothStep(0,1,u*3));
+            Glow(origin, 244,185,Amber,.74f*flash);
+            Star(origin,63,flash);
+            for (int i=0; i<47; i++)
+            {
+                float theta = i*2.4f + side;
+                float t = Mathf.Clamp01(u*(1+.06f*(i%6)));
+                float opacity = Mathf.SmoothStep(0,1,t*10)*(1-Mathf.SmoothStep(0,1,(t-.29f)*1.41f));
+                var dir=Unit(theta)*(146+i*29%91);
+                dir.y *= .85f;
+                float tail = Mathf.Max(0,t-.15f);
+                var p = origin + dir*(t*(2-t)) + Vector2.up*(150*t*t);
+                var previous = origin + dir*(tail*(2-tail)) + Vector2.up*(150*tail*tail);
+                Line(previous,p,6,Amber,0,.30f*opacity);
+                Line(previous,p,2.2f,Gold,0,opacity);
+                Star(p,5+i%7,opacity);
+            }
         }
 
         private static Vector2 Unit(float angle) => new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
@@ -247,12 +344,33 @@ namespace AnnualPartyLottery
         private void Star(Vector2 at, float size, float alpha)
         {
             if (alpha <= 0) return;
+            if (size < 11)
+            {
+                // One feathered diamond for tiny stars, reserving the full
+                // eight-stroke glint for highlights readable at stage size.
+                int v = mesh.currentVertCount;
+                Add(at,new Color(1,.96f,.72f,alpha));
+                var edge = new Color(1,.68f,.17f,0);
+                Add(at-Vector2.right*(size*.67f),edge);
+                Add(at-Vector2.up*size,edge);
+                Add(at+Vector2.right*(size*.67f),edge);
+                Add(at+Vector2.up*size,edge);
+                for (int k=0; k<4; k++) mesh.AddTriangle(v,v+1+k,v+1+(k+1)%4);
+                return;
+            }
             for (int i = 0; i < 4; i++)
             {
-                var direction = Unit(i * Mathf.PI * .5f);
+                var direction = Circle[i*6];
                 Line(at, at + direction * size, size * .26f, Gold, alpha, 0);
                 Line(at, at + direction * size * .63f, size * .10f, WhiteGold, alpha, 0);
             }
+        }
+
+        private static Vector2[] UnitCircle()
+        {
+            var circle = new Vector2[25];
+            for (int i=0; i<circle.Length; i++) circle[i] = Unit(i*Mathf.PI/12);
+            return circle;
         }
 
         private void Glow(Vector2 at, float w, float h, Color tint, float strength)
@@ -265,7 +383,7 @@ namespace AnnualPartyLottery
                 tint.a = strength * (1 - r) * (1 - r);
                 for (int i = 0; i <= steps; i++)
                 {
-                    var p = Unit(i * Mathf.PI * 2 / steps);
+                    var p = Circle[i];
                     int v = mesh.currentVertCount;
                     Add(at + new Vector2(w * p.x, h * p.y) * r, tint);
                     if (i == 0 || j == 0) continue;

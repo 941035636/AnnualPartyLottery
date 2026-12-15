@@ -24,7 +24,7 @@ namespace AnnualPartyLottery
         IAwardCeremony cue;
         int count;
         bool released, paused;
-        float start, age, arc, enter, charge, focus, burst, size, settlingAngle;
+        float start, age, arc, enter, charge, focus, burst, size, settlingAngle, relay;
         static readonly Color Amber = new Color(1, .44f, .062f);
         static readonly Color Honey = new Color(1, .73f, .24f);
         static readonly Color Pearl = new Color(1, .965f, .76f);
@@ -87,15 +87,20 @@ namespace AnnualPartyLottery
             enter = stars.GatherProgress;
             charge = motion.ChargeProgress;
             var focusAt = cue.GatherSeconds + cue.ChargeSeconds + cue.PeakSeconds;
-            focus = Ease(0, cue.FocusSeconds * (Grand ? .76f : 1), age - focusAt);
+            focus = Ease(0, cue.FocusSeconds * (Grand ? .68f : 1), age - focusAt);
             burst = released ? motion.ReleaseProgress : -1;
             arc = (float)(motion.RotationAngle * Mathf.Deg2Rad) * (Five ? .085f : Grand ? .225f : .145f);
-            size = (1 - (Grand ? .43f : .06f) * charge) * (1 - (Grand ? .974f : .85f) * focus);
+            // Keep the wide silhouette through the fast passage. Only the last beat collapses.
+            size = (Grand ? 1 - .18f*Ease(.59f,1,charge) : 1 + .028f*charge)
+                * (1 - (Grand ? .986f : .85f) * focus);
+            relay = Mathf.Repeat(.93f*age + 1.13f*arc, 5);
             if (Five) PlaceNodes();
             if (IsSphere) energy?.Tick(focus, true);
             else output.SetFloat("_EnergyBloom", enter * (.19f + .56f * charge));
             output.SetVector("_Cue", new Vector4((float)cue.Shape, Ease(0, 1.3f, age), charge, focus));
             output.SetVector("_Flow", new Vector4(arc, burst, age, enter));
+            float closeUp = IsSphere ? enter*(.58f + .42f*charge)*(1-Ease(0,.42f,burst)) : 0;
+            output.SetVector("_StagePose", new Vector4(1 + .073f*closeUp, 20*closeUp, size, relay));
 
             if (targets.Length != sphere.Length) targets = new Vector3[sphere.Length];
             var orientation = motion.Orientation;
@@ -110,7 +115,7 @@ namespace AnnualPartyLottery
                     float y = 1 - 2 * ((i / 5 + .5f) / ((sphere.Length - group + 4) / 5));
                     float r = Mathf.Sqrt(1 - y*y);
                     float theta = 2.4f * (i / 5) + group;
-                    targets[i] = nodes[group] + orientation * new Vector3(r*Mathf.Cos(theta), y, r*Mathf.Sin(theta)) * .88f;
+                    targets[i] = nodes[group] + orientation * new Vector3(r*Mathf.Cos(theta), y, r*Mathf.Sin(theta)) * 1.01f;
                 }
                 else targets[i] = Spiral(.14f + .84f * u, i % (Grand ? 3 : 4), 0, 0);
                 float front = Mathf.InverseLerp(2.1f, -1.85f, targets[i].z);
@@ -123,10 +128,18 @@ namespace AnnualPartyLottery
 
             count = 0;
             float light = Ease(.05f, .96f, enter) * (1 - Ease(0,.32f,burst));
-            if (Five) DrawFive(orientation, light);
-            else if (IsSphere) DrawShell(orientation, motion.RotationAxis, light * (1-focus));
-            else DrawSpiral(light * (1 - .94f * focus));
-            if (Grand) DrawInfall(light * (1 - Ease(.5f,1,focus)));
+            if (Five)
+            {
+                DrawFive(orientation, motion.RotationAxis, light);
+                if (released) ConductFinale();
+            }
+            else if (IsSphere)
+            {
+                DrawShell(orientation, motion.RotationAxis, light * (1-focus));
+                DrawSlipstreams((float)(motion.RotationAngle*Mathf.Deg2Rad), light * (1-focus));
+            }
+            else DrawSpiral(light * (1 - focus));
+            if (Grand) DrawInfall(light * (1 - Ease(.76f,1,focus)));
             if (released && !Five) Outburst();
             renderer.enabled = count > 0;
             if (count == 0) return;
@@ -140,49 +153,65 @@ namespace AnnualPartyLottery
         // Four open arms of a tilted disk, or three narrowing helices climbing the walls of a funnel.
         Vector3 Spiral(float u, int arm, float twist, float height)
         {
-            float a = arc + twist + (Grand ? arm*Tau/3 - 12.4f*u : arm*Tau/4 - 5.75f*u);
-            float r = Grand ? 5.85f*u*(.55f+.45f*u) : 5.12f*u;
+            float a = arc + twist + (Grand ? arm*Tau/3 - 13.5f*u : arm*Tau/4 - 5.75f*u);
+            float r = Grand ? 6.2f*u*(.35f+.65f*u) : 5.63f*u;
             float x = Mathf.Cos(a)*r, z = Mathf.Sin(a)*r;
             if (Grand)
             {
-                // The throat of the vortex bends as it descends into the compressed core.
-                float bend = Mathf.Sin(5.3f*u + arc*.37f)*(.94f-u*.73f);
-                return new Vector3(x+bend, height + 3.23f*u - 1.82f + .187f*z + .066f*x, .48f*z) * size;
+                // The lip spreads out ahead of the throat. Perspective carries the near
+                // streamers down across the foreground, leaving the title on dark velvet.
+                float bend = Mathf.Sin(5.3f*u + arc*.37f)*(1.02f-u*.81f);
+                float y = 3.58f*u - 2.12f + .216f*z + .067f*x;
+                return new Vector3(x+bend, height+y, .51f*z) * size;
             }
-            return new Vector3(x, height + .36f*z + .099f*x + .085f, .53f*z) * size;
+            return new Vector3(x, height + .338f*z + .092f*x + .092f, .48f*z) * size;
         }
 
         void DrawSpiral(float strength)
         {
             if (strength < .001f) return;
             int arms = Grand ? 3 : 4;
-            float speed = .025f + charge * .09f;
-            for (int i = 0; i < 3100; i++)
+            float speed = .018f + charge * .106f;
+            float stream = age*.068f + arc*(Grand ? .025f : .019f);
+            for (int i = 0; i < 2860; i++)
             {
                 var w = seed[i];
-                float u = Mathf.Sqrt(w.x);
-                float spread = (.06f + .85f * w.z*w.z);
+                // Flow along an arm, not just around the disk. The reset is outside
+                // the luminous part of the stream at both ends.
+                float cycle = Mathf.Repeat(w.x - stream*(.46f+w.w*.54f),1);
+                float u = Mathf.Sqrt(cycle);
+                float fade = Ease(0,.065f,cycle)*(1-Ease(.87f,1,cycle));
+                float spread = .055f + (Grand ? .77f : .96f) * w.z*w.z;
                 float scatter = (w.y-.5f)*spread;
-                float tilt = (w.w-.5f)*spread;
-                float intensity = strength * (.28f + .69f*w.w) * (.59f + .41f * charge);
+                float tilt = (w.w-.5f)*spread*(Grand ? .82f : 1.46f);
                 Vector3 point = Spiral(u, i%arms, scatter, tilt);
-                float d = (.011f + .029f*w.z*w.z) * (.77f + .45f*w.w);
+                float depth = Mathf.InverseLerp(3,-3,point.z);
+                float intensity = strength * (.49f + .45f*w.y) * (.58f + .42f * charge)
+                    * (.57f+.51f*depth) * fade;
+                float d = (.011f + .027f*w.z*w.z) * (.82f + .52f*depth);
                 var past = Spiral(u, i%arms, scatter - speed*(.22f + w.w), tilt);
-                var tint = w.w > .84f ? Pearl : w.z > .52f ? Honey : Amber;
-                Glint(point, past, d, tint, intensity, i%83 == 0);
+                var tint = w.w > .79f ? Pearl : w.z > .48f ? Honey : Amber;
+                Glint(point, past, d, tint, intensity, i%67 == 0);
             }
             for (int arm = 0; arm < arms; arm++)
             for (int lane = -2; lane <= 2; lane++)
             {
-                float off = lane * .056f;
+                float off = lane * (Grand ? .096f : .068f);
                 var last = Spiral(.03f, arm, off, 0);
                 for (int i = 1; i <= 104; i++)
                 {
                     float u = i * .0093f + .03f;
-                    float beat = .52f + .48f * Mathf.Cos(15*u - arc*1.7f + lane + arm);
-                    var p = Spiral(u, arm, off, lane*.034f*Mathf.Sin(u*10+arc));
-                    float a = strength * (.28f + charge*.72f) * (.16f + beat*.7f) * (1 - Ease(.72f, 1, u));
-                    Ribbon(last, p, lane==0 ? .044f : .016f, lane==0 ? Amber : Honey, a);
+                    float beat = .5f + .5f * Mathf.Cos(17*u + arc*1.12f + lane*.51f + arm + age);
+                    float wake = Mathf.Sin(u*10+arc*.47f+arm);
+                    var p = Spiral(u, arm, off*(1+.28f*wake), lane*.066f*wake);
+                    float a = strength * (.19f + charge*.81f) * (.16f + beat*.71f) * (1 - Ease(.79f, 1, u));
+                    a *= .62f + .38f*Mathf.InverseLerp(2.6f,-2.6f,p.z);
+                    Ribbon(last, p, lane==0 ? .067f : .015f, lane==0 ? Amber : Honey, a);
+                    if (lane==0)
+                    {
+                        Ribbon(last,p,.012f,Pearl,a*beat);
+                        Ribbon(last,p,.176f,Amber,.20f*a);
+                    }
                     last = p;
                 }
             }
@@ -195,12 +224,12 @@ namespace AnnualPartyLottery
             {
                 var w = seed[i];
                 float t = Mathf.Repeat(w.x + .17f*age + .039f*arc, 1);
-                float a = w.y*Tau + arc*.28f + t*t*4;
-                var dir = new Vector3(Mathf.Cos(a), .44f*Mathf.Sin(a), w.z-.5f);
-                var tangent = new Vector3(-Mathf.Sin(a), .44f*Mathf.Cos(a), 0);
-                float r = (1-t*t)*(5.4f+w.z*3);
+                float a = w.y*Tau + arc*.28f + t*t*4 + focus*2;
+                var dir = new Vector3(Mathf.Cos(a), .57f*Mathf.Sin(a), w.z-.5f);
+                var tangent = new Vector3(-Mathf.Sin(a), .57f*Mathf.Cos(a), 0);
+                float r = (1-t*t)*(5.4f+w.z*3)*(1-.94f*focus*focus);
                 var tip = dir*r;
-                var tail = tip + .044f*(dir*9*t - tangent*r*(.25f+2*t))*(charge+.22f);
+                var tail = tip + .045f*(dir*(9*t+29*focus) - tangent*r*(.25f+2*t))*(charge+.22f);
                 float opacity = Mathf.Sin(t*Mathf.PI)*strength*(.12f+.8f*charge);
                 Glint(tip, tail, .009f+.018f*w.w, w.w>.8f ? Pearl : Honey, opacity, i%71==0);
             }
@@ -218,6 +247,36 @@ namespace AnnualPartyLottery
                 var point = spin * new Vector3(r*Mathf.Cos(a), y, r*Mathf.Sin(a)) * (2.31f + .31f*w.z*w.z);
                 Glint(point, point - Vector3.Cross(axis, point)*(.014f+.09f*charge),
                     .013f+.015f*w.w, w.z > .7f ? Pearl : Honey, strength*(.23f + .54f*w.w), i%71==0);
+            }
+        }
+
+        void DrawSlipstreams(float spin, float strength)
+        {
+            float power = strength*Ease(.08f,.72f,charge);
+            if (power < .001f) return;
+            // Long grazing arcs extend into the wings of the stage. The near arc
+            // sweeps left along the same axis as the front of the spinning sphere.
+            for (int lane=0; lane<3; lane++)
+            {
+                float radius = (4.56f + lane*.49f)*(.71f+.29f*charge)*(1-.83f*focus);
+                float slope = lane==1 ? -.19f : .14f;
+                Vector3 prev = Vector3.zero;
+                for (int i=0; i<=112; i++)
+                {
+                    float u = i/112f;
+                    float a = .138f*spin + lane*2.0944f - (1-u)*4.3f;
+                    float x = radius*Mathf.Cos(a), z = -radius*Mathf.Sin(a);
+                    Vector3 p = new Vector3(x, slope*x + .22f*z, .44f*z);
+                    float opacity = power * u*u * (.24f+.76f*Ease(1.8f,3.12f,Mathf.Abs(x)));
+                    if (i>0)
+                    {
+                        Ribbon(prev,p,.092f,Amber,.28f*opacity);
+                        Ribbon(prev,p,.018f,Honey,.73f*opacity);
+                        if (i>80) Ribbon(prev,p,.007f,Pearl,opacity);
+                    }
+                    if (i==112) Glint(p,prev,.043f,Pearl,opacity,true);
+                    prev = p;
+                }
             }
         }
 
@@ -244,18 +303,20 @@ namespace AnnualPartyLottery
             for (int i = 0; i < 5; i++)
             {
                 float a = i*Tau/5 + turn + .23f;
-                var orbit = new Vector3(3.82f*Mathf.Cos(a), 1.44f*Mathf.Sin(a)+.115f, 1.68f*Mathf.Sin(a+.53f));
+                float stride = 1+.034f*Mathf.Sin(age*2.55f)*charge;
+                var orbit = new Vector3(4.36f*Mathf.Cos(a)*stride, 1.56f*Mathf.Sin(a)+.16f, 1.65f*Mathf.Sin(a+.53f));
                 int slot = lanes[i]-2;
                 float offset = Mathf.Abs(slot);
                 var end = new Vector3(slot*336, 207 - 27*offset - 31*Mathf.Max(0,offset-1), 0)/144;
                 var p = nodes[i] = Vector3.Lerp(orbit, end, focus);
                 float lens = 1525 / (10.6f + p.z);
-                projected[i] = new Vector4(p.x*lens, (p.y-.64f)*lens + 92, lens * (.77f-.56f*focus), i*1.52f);
+                projected[i] = new Vector4(p.x*lens, (p.y-.26f-.38f*enter)*lens + 92,
+                    lens * (.87f-.66f*focus), i*1.52f);
             }
             output.SetVectorArray("_Nodes", projected);
         }
 
-        void DrawFive(Quaternion spin, float strength)
+        void DrawFive(Quaternion spin, Vector3 axis, float strength)
         {
             if (strength < .001f) return;
             for (int i = 0; i < 1570; i++)
@@ -264,9 +325,9 @@ namespace AnnualPartyLottery
                 float a = w.y*Tau;
                 float y = 2*w.x-1;
                 float r = Mathf.Sqrt(1-y*y);
-                var dir = spin * new Vector3(r*Mathf.Cos(a), y, r*Mathf.Sin(a)) * (.8f+.21f*w.z)*(1-.73f*focus);
+                var dir = spin * new Vector3(r*Mathf.Cos(a), y, r*Mathf.Sin(a)) * (.89f+.23f*w.z)*(1-.76f*focus);
                 var point = nodes[i%5] + dir;
-                Glint(point, point - Vector3.Cross(Vector3.up, dir)*(.031f+.21f*charge),
+                Glint(point, point - Vector3.Cross(axis, dir)*(.031f+.21f*charge),
                     .015f+.012f*w.w, i%4==0 ? Pearl : Honey, strength*(.25f+.64f*w.w), i%127==0);
             }
             for (int i = 0; i < 5; i++)
@@ -279,28 +340,88 @@ namespace AnnualPartyLottery
                 for (int j = 1; j <= 48; j++)
                 {
                     float u = j/48f;
-                    float wave = u*10 - 2*arc - age*3 + i + strand;
-                    var point = Vector3.Lerp(from,to,u) + normal * Mathf.Sin(Mathf.PI*u) * (.45f + strand*.11f + .1f*Mathf.Cos(wave));
-                    float a = strength * (1-focus) * (.43f + .28f*Mathf.Cos(wave));
-                    Ribbon(prev,point,.045f,Amber,a*.42f);
-                    Ribbon(prev,point,.012f, strand==0 ? Pearl : Honey,a);
+                    float wave = u*9 - 2*arc - age*3 + i + strand;
+                    var point = Vector3.Lerp(from,to,u) + normal * Mathf.Sin(Mathf.PI*u) * (.38f + strand*.18f + .126f*Mathf.Cos(wave));
+                    float offset = Mathf.Repeat(relay-i-u+.18f,2.5f)-.18f;
+                    float pulse = Mathf.Exp(-Mathf.Abs(offset)*4.7f);
+                    float a = strength * (1-focus) * (.31f + .16f*Mathf.Cos(wave) + .52f*pulse);
+                    Ribbon(prev,point,.077f,Amber,a*.58f);
+                    Ribbon(prev,point,.016f, strand==0 ? Pearl : Honey,a);
+                    if (strand==0 && offset<.52f)
+                    {
+                        Ribbon(prev,point,.042f,Pearl,pulse*strength*(1-focus));
+                        if (Mathf.Abs(offset)<.0105f)
+                            Glint(point,prev,.085f,Pearl,strength*(1-focus),true);
+                    }
                     prev = point;
                 }
             }
         }
 
+        // After the save, one last travelling pulse primes the five launch points.
+        void ConductFinale()
+        {
+            float tick = burst*5.4f;
+            for (int i=0; i<5; i++)
+            {
+                float t = Mathf.Clamp01((tick-lanes[i])*.78f);
+                float flash = Mathf.Sin(Mathf.PI*t);
+                if (flash<.01f) continue;
+                var at = nodes[i];
+                var prev = at;
+                for (int k=0; k<=52; k++)
+                {
+                    float a = Tau*k/52;
+                    float r = .18f+.76f*t;
+                    var p = at + new Vector3(r*Mathf.Cos(a),r*.53f*Mathf.Sin(a),0);
+                    if (k>0) Ribbon(prev,p,.023f,Pearl,flash);
+                    prev = p;
+                }
+                Quad(at,Vector3.right*1.05f,Vector3.up*.043f,Pearl,flash);
+                Quad(at,Vector3.right*.48f,Vector3.up*.47f,Honey,flash*.54f);
+            }
+        }
+
         void Outburst()
         {
-            float fade = 1 - Ease(.4f,1,burst);
-            for (int i = 0; i < (Grand ? 2600 : 1180); i++)
+            bool galaxy = cue.Shape == PrizeShape.Galaxy;
+            float fade = 1 - Ease(Grand ? .68f : .45f,1,burst);
+            for (int i = 0; i < (Grand ? 2350 : 1180); i++)
             {
                 var w = seed[i];
-                float t = Mathf.Clamp01(burst - w.z*.13f);
-                float r = (1 - Mathf.Pow(1-t,3))*(1.4f + w.x*w.x*7.3f);
-                var dir = new Vector3(Mathf.Cos(w.y*Tau),Mathf.Sin(w.y*Tau)*.78f, w.w-.5f);
-                var p = dir*r - Vector3.up*(t*t*w.w);
-                Glint(p,p-dir*(.025f+w.z*.56f*(1-t)*(1-t)),.012f+.029f*w.w,
-                    i%5==0 ? Pearl : Honey,fade*(.4f+.6f*w.w)*Ease(0,.11f,t),i%53==0);
+                bool late = Grand && i%3==0;
+                float t = Mathf.Clamp01(burst - w.z*.102f - (late ? .205f : 0));
+                float r = (1 - Mathf.Pow(1-t,late ? 2 : 3))*(1.6f + w.x*(Grand ? 8.2f : 6.65f));
+                float a = w.y*Tau + (galaxy ? 1.86f*t : 0);
+                float tilt = galaxy ? .49f + .33f*w.z : .72f;
+                var dir = new Vector3(Mathf.Cos(a),Mathf.Sin(a)*tilt, (w.w-.5f)*1.36f);
+                var p = dir*r - Vector3.up*(t*t*w.w*.78f);
+                var drag = dir*(.021f+w.z*.72f*(1-t)*(1-t));
+                if (galaxy) drag += new Vector3(-Mathf.Sin(a),tilt*Mathf.Cos(a),0)*(.088f*r*(1-t));
+                float alpha = fade*(.48f+.51f*w.w)*Ease(0,.09f,t);
+                Glint(p,p-drag,.012f+.029f*w.w,late || i%5==0 ? Pearl : Honey,alpha,i%47==0);
+            }
+            if (Grand) FireworkWings(fade);
+        }
+
+        void FireworkWings(float fade)
+        {
+            // Two fans arrive after the initial shock, blooming at the left and right
+            // edges as the central flare rolls away. The outer tails fall under gravity.
+            float t = Mathf.Clamp01((burst-.27f)*1.45f);
+            if (t <= 0) return;
+            for (int i=0; i<540; i++)
+            {
+                var w = seed[i];
+                int side = i%2==0 ? 1 : -1;
+                var from = new Vector3(side*4.63f,.36f,.4f);
+                float a = w.x*Tau;
+                var v = new Vector3(Mathf.Cos(a),Mathf.Sin(a),w.z-.5f)*(1.2f+2*w.y);
+                float lift = t*(1.66f-.69f*t);
+                var tip = from+v*lift-Vector3.up*(1.89f*t*t);
+                var tangent = v*(1.66f-1.38f*t)-Vector3.up*(3.78f*t);
+                Glint(tip,tip-tangent*(.018f+.063f*w.w),.015f+.014f*w.z,i%3==0 ? Pearl : Honey,
+                    fade*Ease(0,.11f,t),i%41==0);
             }
         }
 

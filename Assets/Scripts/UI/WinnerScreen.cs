@@ -215,10 +215,13 @@ namespace AnnualPartyLottery
                 if (lights != null)
                 {
                     Fit(cards[i], lights.Slot(i));
-                    names[i].fontSizeMax = count == 1 ? 182 : count == 5 ? 70 : columns == 4 ? 66 : 59;
-                    Gild(names[i], count == 1 ? 6 : 2);
-                    if (count > 1)
-                        names[i].colorGradient = new VertexGradient(Color.white, Ivory, new Color32(255, 213, 140, 255), Ivory);
+                    // Let TMP size the actual name, including compound surnames, within its existing slot.
+                    names[i].fontSizeMax = count == 1 ? 213 : count == 5 ? 77 : columns == 4 ? 71 : 63;
+                    Gild(names[i], count == 1 ? 8 : 2);
+                    names[i].colorGradient = count == 1
+                        ? new VertexGradient(Color.white, new Color32(255,248,205,255),
+                            new Color32(255,179,45,255), new Color32(255,216,102,255))
+                        : new VertexGradient(Color.white, Ivory, new Color32(255, 213, 140, 255), Ivory);
                 }
             }
 
@@ -248,6 +251,8 @@ namespace AnnualPartyLottery
             {
                 if (!Continue.interactable)
                     AnimateCelebration(elapsed);
+                else if (visible == 1)
+                    lights.HoldFinale(elapsed);
                 return;
             }
             float finishAt = ManualEntrance + (visible - 1) * stagger;
