@@ -173,6 +173,24 @@ namespace AnnualPartyLottery
             Fit(stateDetail.rectTransform, Area(550, 224, 820, 36));
         }
 
+        private CanvasGroup[] weaveHeader;
+
+        internal void FadeWeaveHeader(float opacity)
+        {
+            if (weaveHeader == null)
+            {
+                Transform[] items = { annualTitle.transform, lotteryTitle.transform, stateTitle.transform,
+                    stateDetail.transform, transform.Find("Title Wash"), transform.Find("Header rule"),
+                    transform.Find("Title Rule Accent") };
+                weaveHeader = new CanvasGroup[items.Length];
+                for (int i = 0; i < items.Length; ++i)
+                    if (items[i] != null)
+                        weaveHeader[i] = items[i].GetComponent<CanvasGroup>() ?? items[i].gameObject.AddComponent<CanvasGroup>();
+            }
+            foreach (var group in weaveHeader)
+                if (group != null && group.alpha != opacity) group.alpha = opacity;
+        }
+
         internal void ShowCeremony(CeremonyPhase phase, LotteryStatus info)
         {
             Previous.gameObject.SetActive(false);
@@ -181,6 +199,7 @@ namespace AnnualPartyLottery
             if (idle)
             {
                 Draw.gameObject.SetActive(true);
+                if (weaveHeader != null) FadeWeaveHeader(1);
                 action.alpha = haloOpacity.alpha = 1;
             }
             else if (phase == CeremonyPhase.Gathering)

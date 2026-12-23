@@ -44,7 +44,11 @@ namespace AnnualPartyLottery
         private ParticleSystem starDust;
         private Matrix4x4 cameraToField;
         private Vector2 frustum;
+        private Shuttle[] shuttles;
+        private readonly Vector3[] threadPath = new Vector3[15];
+        private float weaveStart;
 
+        public bool FirstWeave { get; set; }
         public IReadOnlyList<string> RevealedIds => revealedIds.AsReadOnly();
         public int VisibleCardCount => displayCount;
         public IReadOnlyList<string> GetDisplayedParticipantIds()
@@ -180,6 +184,7 @@ namespace AnnualPartyLottery
             viewCamera.enabled = visible;
             if (!visible)
             {
+                FirstWeave = false;
                 energy?.ResetStage();
                 dust.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                 burstLeft.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -197,11 +202,101 @@ namespace AnnualPartyLottery
 
         internal void BeginCeremony(IAwardCeremony cue)
         {
-            ceremony.Start(cue);
-            starfield.BeginGather(cue.GatherSeconds, cue.Shape == PrizeShape.Vortex ? 5.5f :
-                cue.Shape == PrizeShape.Galaxy ? 3.6f : cue.Shape == PrizeShape.Sphere ? 1.52f : .94f);
+            FirstWeave &= cue.Shape == PrizeShape.Vortex || cue.Shape == PrizeShape.Constellation;
+            if (FirstWeave)
+            {
+                ceremony.Reset();
+                BeginWeave(cue.GatherSeconds);
+            }
+            else
+            {
+                ceremony.Start(cue);
+                starfield.BeginGather(cue.GatherSeconds, cue.Shape == PrizeShape.Vortex ? 5.5f :
+                    cue.Shape == PrizeShape.Galaxy ? 3.6f : cue.Shape == PrizeShape.Sphere ? 1.52f : .94f);
+            }
             if (starDust != null)
                 starDust.Stop(false, ParticleSystemStopBehavior.StopEmitting);
+        }
+
+        // Project each idle lane onto the moving silk. The head and all the tail
+        // samples use the same curve, including the motion after landing.
+        private struct Shuttle
+        {
+            public Vector2 Origin, Drift, Bend;
+            public float Depth, LandingX, Arrival, Handover, Trail;
+
+            public Vector2 Sample(float seconds)
+            {
+                float t = Mathf.Max(0, seconds);
+                float travel = Mathf.SmoothStep(0, 1, t / Arrival);
+                float coast = Mathf.Min(.54f, t);
+                var launch = Origin + Drift * (coast * (1 - coast / 1.08f));
+                float x = LandingX + 105 * (t - 3.17f) * Mathf.SmoothStep(0, 1, t / 2.25f);
+                // FirstWeave's moving gold thread, relative to the camera centre.
+                float y = -75 - 65 * Mathf.Sin((960 + x) / 248 + .6f * t);
+                var path = Vector2.Lerp(launch, new Vector2(x, y), travel);
+                return path + Bend * (4 * travel * (1 - travel));
+            }
+        }
+
+        private void BeginWeave(float seconds)
+        {
+            // Assign each name a landing spot in its current left-to-right order.
+            // Only the visual index is sorted. The roster and transforms stay intact.
+            weaveStart = Time.unscaledTime;
+            starfield.BeginGather(seconds, 0);
+            shuttles = new Shuttle[displayCount];
+            var order = new int[displayCount];
+            var screenX = new float[displayCount];
+            for (int i = 0; i < displayCount; i++)
+            {
+                ref Shuttle yarn = ref shuttles[i];
+                starfield.ThreadOrigin(i, out yarn.Origin, out yarn.Drift, out yarn.Depth);
+                screenX[i] = yarn.Origin.x;
+                order[i] = i;
+            }
+            Array.Sort(screenX, order);
+            for (int k = 0; k < displayCount; k++)
+            {
+                float u = (k + .5f + .2f * Mathf.Sin(k * GoldenAngle)) / displayCount;
+                ref Shuttle yarn = ref shuttles[order[k]];
+                float phase = (k + 1) * GoldenAngle;
+                float variation = .5f + .5f * Mathf.Sin(phase);
+                yarn.LandingX = Mathf.Lerp(-805, 812, u);
+                yarn.Bend = new Vector2(34 * Mathf.Cos(phase) + yarn.Origin.y * .084f, 47 * Mathf.Sin(phase * 1.37f));
+                yarn.Arrival = 2.22f + .96f * u + .31f * variation;
+                yarn.Trail = .42f + .26f * Mathf.Repeat(k * .618034f, 1);
+                yarn.Handover = 3.29f + .63f * u + .065f * variation;
+            }
+        }
+
+        private void DrawWeave()
+        {
+            starfield.Advance(Time.unscaledDeltaTime);
+            starlight.Draw(Time.unscaledDeltaTime, starfield);
+            float t = Time.unscaledTime - weaveStart;
+            float pixel = frustum.y / 540f;
+            ceremony.BeginThreads();
+            for (int i = 0; i < displayCount; i++)
+            {
+                ref Shuttle yarn = ref shuttles[i];
+                float travel = Mathf.SmoothStep(0, 1, t / yarn.Arrival);
+                float depth = yarn.Depth * (1 - .09f * Mathf.Sin(travel * Mathf.PI));
+                float unit = pixel * depth;
+                float fold = Mathf.SmoothStep(0, 1, (t - yarn.Arrival + .82f) / .76f);
+                float transfer = Mathf.SmoothStep(1, 0, (t - yarn.Handover + .55f) / .55f);
+                var head = yarn.Sample(t);
+                threadPath[0] = cameraToField.MultiplyPoint3x4(new Vector3(head.x * unit, head.y * unit, depth));
+                float width = starfield.ThreadInk(cards[i], i, threadPath[0], travel, fold) / depth;
+                if (transfer <= 0 || travel < .06f) continue;
+                for (int j = 1; j < threadPath.Length; j++)
+                {
+                    var p = yarn.Sample(t - yarn.Trail * j / (threadPath.Length - 1));
+                    threadPath[j] = cameraToField.MultiplyPoint3x4(new Vector3(p.x * unit, p.y * unit, depth));
+                }
+                ceremony.DrawThread(threadPath, unit, width, travel, fold, transfer);
+            }
+            ceremony.EndThreads();
         }
 
         internal void PauseCeremony()
@@ -235,6 +330,11 @@ namespace AnnualPartyLottery
             if (!stageVisible || !field.gameObject.activeSelf)
                 return;
             motion.Advance(Time.unscaledDeltaTime);
+            if (FirstWeave && shuttles != null)
+            {
+                DrawWeave();
+                return;
+            }
             if (ceremony != null && ceremony.Active)
             {
                 starfield.Advance(Time.unscaledDeltaTime);

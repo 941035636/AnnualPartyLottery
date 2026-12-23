@@ -26,6 +26,7 @@ namespace AnnualPartyLottery
         [SerializeField] private RawImage background;
         [SerializeField] private Texture2D defaultBackground, defaultPrize, welcomeBackground;
         private Texture2D stageBackground;
+        private GameObject welcomeFilm;
         [SerializeField] private NameSphere sphere;
         [SerializeField] private GalaAudio audioService;
 
@@ -49,6 +50,9 @@ namespace AnnualPartyLottery
         private float ceremonyStarted;
         private WinnerLeaderboard leaderboard;
         private GalaGlow centerLight;
+        private FirstPrizeFilm firstFilm, gatesFilm;
+        private FirstPrizeFilm AwardFilm => prizeKey == "first" ? firstFilm : prizeKey == "second" ? gatesFilm : null;
+        private bool weaving;
 
         public void BindShowEffects(NameSphere nameSphere, GalaAudio audio)
         {
@@ -110,6 +114,8 @@ namespace AnnualPartyLottery
             var settings = config?.Settings;
             var logo = ReadPicture("Logo.png");
             stageBackground = ReadPicture("Background.png") ?? defaultBackground;
+            welcomeFilm = Place(background.transform, "Welcome Film", ScreenRect).gameObject;
+            welcomeFilm.AddComponent<WelcomeBackdropVideo>();
             ShowBackground(welcomePanel);
             string error = app.StartupError;
             if (config != null)
@@ -121,6 +127,18 @@ namespace AnnualPartyLottery
                 {
                     lottery.EnableCeremony();
                     leaderboard = winners.CreateLeaderboard(transform);
+                    winners.ConfigureFirst(settings.annualTitle);
+                    PlayCeremonyCue(() =>
+                    {
+                        var stage = Place(transform, "First Prize Film", ScreenRect);
+                        stage.SetSiblingIndex(lotteryPanel.transform.GetSiblingIndex());
+                        firstFilm = stage.gameObject.AddComponent<FirstPrizeFilm>();
+                        var gates = Place(transform, "Five Blessings", ScreenRect);
+                        gates.SetSiblingIndex(lotteryPanel.transform.GetSiblingIndex());
+                        gatesFilm = gates.gameObject.AddComponent<FirstPrizeFilm>();
+                        gatesFilm.Gates = true;
+                        winners.ConfigureFirst(settings.annualTitle, firstFilm.PrepareTypography(config));
+                    });
                 }
                 duplicateNames = new HashSet<string>(config.Participants.GroupBy(person => person.Name)
                     .Where(group => group.Count() > 1).Select(group => group.Key));
@@ -248,6 +266,10 @@ namespace AnnualPartyLottery
                     {
                         ceremonyStarted = Time.unscaledTime;
                         ceremonyPhase = CeremonyPhase.Gathering;
+                        weaving = false;
+                        if (AwardFilm != null)
+                            PlayCeremonyCue(() => weaving = AwardFilm.Begin());
+                        if (sphere != null) sphere.FirstWeave = weaving;
                         PlayCeremonyCue(() => sphere?.BeginCeremony(ceremony));
                         PlayCeremonyCue(() => audioService?.PlayGather(prizeKey));
                         RefreshLottery();
@@ -269,17 +291,27 @@ namespace AnnualPartyLottery
         private void AdvanceCeremony()
         {
             float elapsed = Time.unscaledTime - ceremonyStarted;
+            if (weaving && ceremonyPhase == CeremonyPhase.Gathering)
+            {
+                // Let the letter strokes finish their paths after the stage header has retired.
+                lottery.FadeWeaveHeader(1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.38f, 1.86f, elapsed)));
+                lotteryPanel.alpha = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(3.52f, 4, elapsed));
+            }
             if (ceremonyPhase == CeremonyPhase.Gathering && elapsed >= ceremony.GatherSeconds)
             {
                 ceremonyPhase = CeremonyPhase.Charging;
-                PlayCeremonyCue(() => sphere?.SetRolling(true, ceremony.ChargeSeconds));
+                if (weaving) PlayCeremonyCue(() => sphere?.ShowStage(false));
+                else PlayCeremonyCue(() => sphere?.SetRolling(true, ceremony.ChargeSeconds));
                 PlayCeremonyCue(() => audioService?.PlayCharge(prizeKey));
             }
             if (ceremonyPhase == CeremonyPhase.Charging && elapsed >= ceremony.GatherSeconds + ceremony.ChargeSeconds)
                 ceremonyPhase = CeremonyPhase.Peak;
             float focusAt = ceremony.GatherSeconds + ceremony.ChargeSeconds + ceremony.PeakSeconds;
             if (ceremonyPhase == CeremonyPhase.Peak && elapsed >= focusAt)
+            {
                 ceremonyPhase = CeremonyPhase.Compressing;
+                if (weaving) PlayCeremonyCue(() => AwardFilm.PrerollResult());
+            }
             if (ceremonyPhase == CeremonyPhase.Compressing && elapsed >= focusAt + ceremony.FocusSeconds)
                 CommitAndReveal(controller.Status);
         }
@@ -319,6 +351,12 @@ namespace AnnualPartyLottery
             else
             {
                 ceremonyPhase = CeremonyPhase.Protected;
+                if (weaving)
+                {
+                    lotteryPanel.alpha = 1;
+                    lottery.FadeWeaveHeader(1);
+                    PlayCeremonyCue(() => AwardFilm.Hide());
+                }
                 RefreshLottery();
                 if (automatic) PlayCeremonyCue(() => sphere?.PauseCeremony());
                 else PlayCeremonyCue(() => sphere?.SetRolling(false));
@@ -331,7 +369,13 @@ namespace AnnualPartyLottery
             if (automatic)
             {
                 PlayCeremonyCue(() => audioService?.PlayBurst(prizeKey));
-                if (sphere != null)
+                if (weaving)
+                {
+                    lotteryPanel.alpha = 0;
+                    PlayCeremonyCue(() => AwardFilm.Unveil(ceremony.BurstSeconds));
+                    yield return new WaitForSecondsRealtime(ceremony.BurstSeconds);
+                }
+                else if (sphere != null)
                     yield return sphere.ReleaseCeremony(ceremony.BurstSeconds);
                 else
                     yield return new WaitForSecondsRealtime(ceremony.BurstSeconds);
@@ -362,6 +406,7 @@ namespace AnnualPartyLottery
             var label = !automatic || status.AwardRemaining > 0 ? "继续抽奖" :
                 status.AwardIndex + 1 == status.AwardCount ? "查看中奖总榜" : "进入下一奖项";
             winners.SetSaveMessage(label);
+            winners.GatePresentation = automatic && prizeKey == "second" && gatesFilm != null && gatesFilm.Available;
             winners.Show(controller.CurrentResult, duplicateNames, prize, automatic ? ceremony : null);
             Show(winnerPanel);
         }
@@ -439,6 +484,10 @@ namespace AnnualPartyLottery
             {
                 ceremony = AwardCeremonies.ForAward(status.Award.Id);
                 prizeKey = status.Award.Id;
+                if (gatesFilm != null && (prizeKey == "third" || prizeKey == "second"))
+                    PlayCeremonyCue(() => gatesFilm.Prepare());
+                if (firstFilm != null && (prizeKey == "second" || prizeKey == "first"))
+                    PlayCeremonyCue(() => firstFilm.Prepare());
                 prize = ReadPicture(status.Award.Image);
                 if (!automatic)
                     prize = prize ?? defaultPrize;
@@ -509,7 +558,13 @@ namespace AnnualPartyLottery
             }
             if (next == winnerPanel)
             {
-                sphere?.Celebrate(automatic && ceremony.Shape == PrizeShape.Vortex);
+                if (automatic && (prizeKey == "first" || winners.GatePresentation))
+                {
+                    PlayCeremonyCue(() => sphere?.ShowStage(false));
+                    // Also covers a previously committed result restored from disk.
+                    PlayCeremonyCue(() => AwardFilm?.ShowResult());
+                }
+                else sphere?.Celebrate(false);
                 if (automatic) PlayCeremonyCue(() => audioService?.PlayReveal(prizeKey));
                 else audioService?.PlayWinner();
             }
@@ -522,12 +577,17 @@ namespace AnnualPartyLottery
 
         private void ShowBackground(CanvasGroup panel)
         {
+            bool firstResult = automatic && panel == winnerPanel && prizeKey == "first";
+            if (!firstResult && firstFilm != null) PlayCeremonyCue(() => firstFilm.Hide());
+            bool gateResult = automatic && panel == winnerPanel && winners.GatePresentation;
+            if (!gateResult && gatesFilm != null) PlayCeremonyCue(() => gatesFilm.Hide());
             if (centerLight != null)
-                centerLight.enabled = !automatic || panel != lotteryPanel;
+                centerLight.enabled = !firstResult && !gateResult && (!automatic || panel != lotteryPanel);
             bool useWelcomeArtwork = panel == welcomePanel && welcomeBackground != null;
             // Keep the subject on the left when the wider welcome artwork fills the stage.
             Display(background, useWelcomeArtwork ? welcomeBackground : stageBackground, 16f / 9f,
                 crop: true, horizontalAnchor: useWelcomeArtwork ? 0f : .5f);
+            welcomeFilm.SetActive(panel == welcomePanel);
         }
 
         private static IEnumerator Fade(CanvasGroup group, float from, float to)

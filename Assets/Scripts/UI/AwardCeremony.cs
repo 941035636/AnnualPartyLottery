@@ -21,8 +21,8 @@ namespace AnnualPartyLottery
     {
         private static readonly IAwardCeremony Fourth = new Cue(PrizeShape.Sphere, "鎏金聚福", 3, 4.5f, 1.5f, .8f, 1, 1.7f, 5, .075f);
         private static readonly IAwardCeremony Third = new Cue(PrizeShape.Galaxy, "星河揽福", 3.3f, 5.4f, 1.4f, .8f, 1.1f, 2, 4, .11f);
-        private static readonly IAwardCeremony Second = new Cue(PrizeShape.Constellation, "五福临门", 3.6f, 5.6f, 1.25f, 1.35f, 1, 3.2f, 5, .47f);
-        private static readonly IAwardCeremony First = new Cue(PrizeShape.Vortex, "万众归一", 4, 5.9f, 1.55f, 1.85f, 1.3f, 3.4f, 1, 0);
+        private static readonly IAwardCeremony Second = new Cue(PrizeShape.Constellation, "五福临门", 4, 8, 3, 1, 1, 3, 5, .28f);
+        private static readonly IAwardCeremony First = new Cue(PrizeShape.Vortex, "三羊开泰", 4, 8, 3, 1, 1, 4, 1, 0);
 
         internal static IAwardCeremony ForAward(string id) =>
             id == "first" ? First : id == "second" ? Second : id == "third" ? Third : Fourth;

@@ -33,6 +33,19 @@ namespace AnnualPartyLottery
         private readonly CanvasGroup[] cardOpacity = new CanvasGroup[PageSize];
         private CanvasGroup headlineOpacity, awardOpacity, buttonOpacity;
         private float revealSeconds;
+        private string annualTitle;
+        private TMP_FontAsset firstFont;
+        private FirstPrizeTitle firstTitle;
+        private bool showingFirst;
+        private SecondPrizeTitle gateTitle;
+        private bool showingGates;
+        internal bool GatePresentation { get; set; }
+
+        internal void ConfigureFirst(string theme, TMP_FontAsset font = null)
+        {
+            annualTitle = theme;
+            firstFont = font;
+        }
 
         internal static bool HasPrizeName(string value) =>
             !string.IsNullOrWhiteSpace(value) && value.Trim() != "待配置";
@@ -123,7 +136,31 @@ namespace AnnualPartyLottery
             Fit(prize.rectTransform, centered ? Part(.08f, .55f, .84f, .28f) : Part(.27f, .55f, .68f, .28f));
             if (publicCeremony)
                 PrepareCelebration();
+            SetPresentation(ceremony?.Shape == PrizeShape.Vortex && result.Winners.Count == 1,
+                GatePresentation && publicCeremony && result.Round.Award.Id == "second" && result.Winners.Count == 5);
             ShowPage();
+        }
+
+        private void SetPresentation(bool first, bool gates)
+        {
+            if (showingFirst == first && showingGates == gates) return;
+            // Reset shared labels and navigation before the next inscription captures its defaults.
+            if (showingGates) gateTitle.Hide();
+            if (showingFirst) firstTitle.Hide();
+            showingFirst = first;
+            showingGates = gates;
+            if (first && firstTitle == null)
+                firstTitle = new FirstPrizeTitle(transform, names[0], identities[0], Continue);
+            if (gates && gateTitle == null)
+                gateTitle = new SecondPrizeTitle(transform, cards, names, identities, Continue);
+
+            bool active = first || gates;
+            foreach (string layer in new[] { "Ceremony Light", "Golden Rays", "Award Glow" })
+                transform.Find(layer).gameObject.SetActive(!active);
+            headline.gameObject.SetActive(!active);
+            award.transform.parent.gameObject.SetActive(!active);
+            Celebration.gameObject.SetActive(!active);
+            lights.gameObject.SetActive(!active);
         }
 
         // The operating mode is fixed at startup. Reuse the serialized labels and
@@ -186,7 +223,7 @@ namespace AnnualPartyLottery
             cardEntrance = -1;
             var columns = forcedColumns > 0 ? Math.Min(forcedColumns, count) :
                 count <= 3 ? count : count == 4 ? 2 : count <= 6 ? 3 : 5;
-            if (lights != null)
+            if (lights != null && !showingFirst && !showingGates)
                 lights.Configure(count, columns, stagger, revealSeconds);
             var twoRows = count > columns;
             float width = columns == 1 ? .48f : columns == 2 ? .34f : columns == 3 ? .273f : .181f;
@@ -212,7 +249,16 @@ namespace AnnualPartyLottery
                 identities[i].text = !needsId ? "" : string.IsNullOrWhiteSpace(person.Department) ?
                     $"工号 {person.Id}" : $"{person.Department} · {person.Id}";
                 identities[i].gameObject.SetActive(needsId);
-                if (lights != null)
+                if (showingFirst)
+                {
+                    Fit(cards[i], ScreenRect);
+                    firstTitle.Show(annualTitle, firstFont, award.text, prize.text, prizeImage.texture);
+                }
+                else if (showingGates)
+                {
+                    gateTitle.SetName(i, firstFont);
+                }
+                else if (lights != null)
                 {
                     Fit(cards[i], lights.Slot(i));
                     // Let TMP size the actual name, including compound surnames, within its existing slot.
@@ -231,12 +277,30 @@ namespace AnnualPartyLottery
             Previous.interactable = page > 0;
             Next.interactable = page + 1 < pages;
             pageCaption.text = $"{page + 1} / {pages}";
-            if (lights != null) AnimateCelebration(0);
+            if (showingGates)
+            {
+                gateTitle.Show(annualTitle, firstFont, award.text, prize.text, prizeImage.texture);
+                AnimateGates(0);
+            }
+            else if (showingFirst) AnimateFirst(0);
+            else if (lights != null) AnimateCelebration(0);
             else ResizeEntrance(0);
         }
 
         private void LateUpdate()
         {
+            if (showingGates)
+            {
+                if (cardEntrance < 0) cardEntrance = Time.unscaledTime;
+                if (!Continue.interactable) AnimateGates(Time.unscaledTime - cardEntrance);
+                return;
+            }
+            if (showingFirst)
+            {
+                if (cardEntrance < 0) cardEntrance = Time.unscaledTime;
+                if (!Continue.interactable) AnimateFirst(Time.unscaledTime - cardEntrance);
+                return;
+            }
             float title = Mathf.Clamp01((Time.unscaledTime - titleAt) / .57f);
             if (title < 1 || headline.localScale != Vector3.one)
             {
@@ -260,6 +324,19 @@ namespace AnnualPartyLottery
                 Continue.interactable = true;
             if (elapsed > finishAt && cards[visible - 1].localScale == Vector3.one) return;
             ResizeEntrance(elapsed);
+        }
+
+        private void AnimateGates(float elapsed)
+        {
+            gateTitle.Sample(Mathf.Clamp01(elapsed / revealSeconds), cardOpacity, buttonOpacity);
+            Continue.interactable = elapsed >= revealSeconds;
+        }
+
+        private void AnimateFirst(float elapsed)
+        {
+            float progress = Mathf.Clamp01(elapsed / revealSeconds);
+            firstTitle.Sample(progress, cardOpacity[0], buttonOpacity);
+            Continue.interactable = elapsed >= revealSeconds;
         }
 
         private void AnimateCelebration(float elapsed)

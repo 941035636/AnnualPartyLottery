@@ -81,6 +81,12 @@ namespace AnnualPartyLottery
             }
         }
 
+        internal void PoseThread(Vector3 position, float scale, float opacity, float tint, float fold)
+        {
+            PoseStar(position, scale, opacity, tint);
+            root.localScale = new Vector3(scale, scale * (1 - .83f * fold), scale);
+        }
+
         public void Pose(Vector3 position, float scale, float fade, bool highlight, float textOpacity = 1,
             float cardOpacity = 1, float energy = 0)
         {

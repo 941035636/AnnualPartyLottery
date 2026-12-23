@@ -141,13 +141,57 @@ namespace AnnualPartyLottery
             else DrawSpiral(light * (1 - focus));
             if (Grand) DrawInfall(light * (1 - Ease(.76f,1,focus)));
             if (released && !Five) Outburst();
+            Upload(42);
+        }
+
+        // Reuse this batch for the first-prize handoff. No per-name renderer,
+        // particle simulation or extra pass through the full-screen compositor.
+        internal void BeginThreads() => count = 0;
+
+        internal void DrawThread(Vector3[] path, float pixel, float halfWidth, float travel, float fold, float transfer)
+        {
+            float intensity = transfer * (.17f * Ease(.06f, .74f, travel) + .78f * fold);
+            var head = path[0];
+            // As the strokes flatten, a bead of gold travels in from each end of the name.
+            float gild = Ease(.25f, .77f, travel) * (1 - fold) * transfer;
+            if (gild > .01f)
+            {
+                var dx = Vector3.right * pixel;
+                var dy = Vector3.up * pixel;
+                var edge = dx * (halfWidth * .91f);
+                float seam = gild * fold;
+                Quad(head, dx * (halfWidth + 2), dy * 2.1f, Honey, seam * 1.5f);
+                Quad(head - edge, dx * 6, dy * 3, Honey, gild);
+                Quad(head + edge, dx * 6, dy * 3, Honey, gild);
+            }
+
+            for (int j = 1; j < path.Length; j++)
+            {
+                float life = 1 - (j - .5f) / (path.Length - 1);
+                float a = intensity * life * life;
+                Ribbon(path[j], path[j - 1], pixel * 5.8f, Amber, a * .23f);
+                Ribbon(path[j], path[j - 1], pixel * (.72f + life * 1.32f), Honey, a * .86f);
+            }
+            if (fold <= 0) return;
+            var tangent = (head - path[1]).normalized;
+            var normal = new Vector3(-tangent.y, tangent.x);
+            float tip = fold * transfer;
+            Quad(head, Vector3.right * (18 * pixel), Vector3.up * (13 * pixel), Amber, tip * .32f);
+            Quad(head, tangent * (10 * pixel), normal * (2.8f * pixel), Honey, tip * .86f);
+            Quad(head, Vector3.right * (4 * pixel), Vector3.up * (3.5f * pixel), Pearl, tip);
+        }
+
+        internal void EndThreads() => Upload(112);
+
+        private void Upload(float extent)
+        {
             renderer.enabled = count > 0;
             if (count == 0) return;
             mesh.SetVertices(vertices);
             mesh.SetColors(colors);
             mesh.SetUVs(0, uv);
             mesh.SetTriangles(indices, 0, count * 6, 0, false);
-            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 42);
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * extent);
         }
 
         // Four open arms of a tilted disk, or three narrowing helices climbing the walls of a funnel.

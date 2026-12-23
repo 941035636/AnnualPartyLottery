@@ -235,6 +235,28 @@ namespace AnnualPartyLottery
 
         internal float FieldClearance(Vector3 point) => ScreenClearance(fieldToCamera.MultiplyPoint3x4(point));
 
+        // Capture the same interpolated frame and velocity the audience just saw.
+        // The first-prize shuttle works in projected pixels, positive Y upwards.
+        internal void ThreadOrigin(int index, out Vector2 pixel, out Vector2 drift, out float depth)
+        {
+            ref Lane lane = ref lanes[index];
+            Vector3 p = fieldToCamera.MultiplyPoint3x4(lane.Origin);
+            Vector3 velocity = (lane.Next - lane.Previous) / Step;
+            depth = p.z;
+            pixel = new Vector2(p.x, p.y) * (focalLength / depth);
+            drift = (new Vector2(velocity.x, velocity.y) * focalLength - pixel * velocity.z) / depth;
+        }
+
+        internal float ThreadInk(NameCard card, int index, Vector3 position, float travel, float fold)
+        {
+            ref Lane lane = ref lanes[index];
+            float scale = Mathf.Lerp(1, .83f, travel) * Mathf.Lerp(1, .09f, fold);
+            float alpha = Mathf.Lerp(lane.Ink, 1, travel) * Mathf.Lerp(lane.Clearance, 1, travel);
+            card.PoseThread(position, lane.Scale * scale, alpha * (1 - fold),
+                Mathf.Lerp(lane.Tint, 1, travel), fold);
+            return lane.HalfSize.x * scale;
+        }
+
         private float ScreenClearance(Vector3 point)
         {
             float z = Mathf.Max(.1f, point.z);

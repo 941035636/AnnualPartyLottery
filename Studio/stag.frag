@@ -1,0 +1,55 @@
+in vec3 norm,st,local;
+flat in int kind;
+out vec4 frag;
+void main(){
+ vec3 n=normalize(norm);
+ float time=movement(),u=st.x,b=st.y,r=st.z;
+ float h=local.x*.0037+local.y*.0033;
+ float fase=6.*h+.6*time;
+ float v=b+.19*sin(fase)+.14*sin(b*3.+u*4.+.14*time)+.38*sin(u*4.+time*.4);
+ float size=max(1.,r/12.);
+ float fine=lace(19.*v+.75*sin(h*12.+b*3.)+.18*cos(21.*b+u*18.),.047);
+ float edge=lace(4.3*v+sin(h*3.7+b*5.)*.24,.030);
+ float stray=lace(10.*(b+.32*sin(u*5.7+3.*b-.4*time)),.033);
+ float beam=exp(-sq((h+.23*sin(b*5.+u*5.)-1.45+.62*cos(time*1.84))/.091));
+ float amp=.34+.66*sq(.5+.5*sin(7.*b+1.5*sin(fase)+u*12.4));
+ float weave=build()*1.7-(.46*local.x+.53*local.y-110.)/342.-.148*sin(5.*v+u*5.1)-.22;
+ float tracer=smoothstep(.026,.24,build());
+ if(weave<0. && (tracer<=0.||n.z<0.))discard;
+ vec3 key=normalize(vec3(-.44,-.82,.44));
+ float sheen=sat(.52+.48*dot(n,key));
+ float outline=pow(1.-abs(n.z),2.5);
+ float glint=pow(max(0.,dot(n,normalize(vec3(.06,-.85,.52)))),14.);
+ float bounce=pow(max(0.,dot(n,normalize(vec3(.33,.96,.34)))),9.);
+ float gold=.17+.65*sheen+.42*outline+.25*glint+.23*bounce;
+ vec3 light=mix(bronze,flare,sat(gold));
+ vec3 col=mix(vec3(.21,.027,.016),vec3(.48,.192,.071),sheen*sheen);
+ col+=gilt*(.57*outline+.32*glint+.3*bounce+.12*beam);
+ col+=light*(fine*1.13+edge*.83+stray*.86)*(.21+amp*.87+beam*.66)*(.55+gold*.45);
+ col+=flare*pow(1.-abs(n.z),7.)*.8;
+ if(kind==1){
+  float ring=(u+.33*u*u)*25.;
+  float plate=.32+.68*sq(.5+.5*cos(TAU*ring+.32));
+  float reflection=pow(sat(.5-.5*cos(6.*b+1.9+sin(8.*u+time))),4.);
+  float flash=glint+.64*reflection*sheen+.47*bounce;
+  col=vec3(.146,.031,.009)+vec3(.73,.423,.149)*(.16+.92*sheen+outline)*plate+flare*flash*plate*1.5;
+  col+=gilt*(lace(ring+.74,.07)*.51+.23*fine+.14*edge+.34*beam);
+ }
+ if(kind==3)col=vec3(.18,.051,.021)+gilt*(outline+glint+sheen*.43+bounce*.6)+flare*edge*.5;
+ if(kind==2)col=vec3(.064,.013,.009);
+ if(kind==4)col=flare*1.75;
+ if(kind==0&&local.y<113.&&local.x<310.)col=mix(col,gilt*(sheen*.63+outline*.61+glint*.49),.34);
+ if(local.z< -8.) col*=.74;
+ col+=flare*.92*gaus(weave*14.);
+ float trace=pow(1.-abs(n.z),2.);
+ float prefill=smoothstep(-.36,.04,weave);
+ vec3 base=mix(vec3(.29,.046,.021),vec3(.38,.053,.029),1.-trace);
+ col=mix(base+gilt*(.54*trace+.22*fine+.34*stray)*tracer,col,prefill);
+ if(weave<0.)col+=gilt*.35*gaus(weave*13.);
+ if(local.z<0.)col+=gilt*.22*trace;
+ col*=.89+.21*crackle(gl_FragCoord.xy);
+ if(actor==0)col*=.88;
+ if(actor==1)col*=vec3(.93,.83,.77);
+ if(mode==0 && actor==2) col+=vec3(.12,.079,.045)*flight()*(.38+sheen);
+ frag=vec4(col,smoothstep(.025,.21,build()));
+}
