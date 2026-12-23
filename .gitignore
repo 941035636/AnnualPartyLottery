@@ -12,3 +12,8 @@
 /*.csproj
 /*.sln
 /*.user
+
+/Builds-Windows.log
+/Studio/**/__pycache__/
+/Studio/**/*.mp4
+/Studio/**/shot*.jpg
