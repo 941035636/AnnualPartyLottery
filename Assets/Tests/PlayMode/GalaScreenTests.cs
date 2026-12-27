@@ -28,17 +28,14 @@ namespace AnnualPartyLottery.Tests
         [UnityTest]
         public IEnumerator HostCanDrawAllAwardsWithPointerAndKeyboardWithoutDoubleTriggering()
         {
-            Capture("01-Welcome");
             var app = UnityEngine.Object.FindObjectOfType<AppManager>();
             Assert.That(app.Configuration.Settings.IsRehearsal, Is.True);
-            var welcome = screens.GetComponentInChildren<WelcomeScreen>(true);
+            Assert.That(screens.transform.Find("WelcomePanel"), Is.Null);
             var lottery = screens.GetComponentInChildren<LotteryScreen>(true);
             var winner = screens.GetComponentInChildren<WinnerScreen>(true);
             var sphere = UnityEngine.Object.FindObjectOfType<NameSphere>();
             var audio = UnityEngine.Object.FindObjectOfType<GalaAudio>();
             Assert.That(audio.GetComponents<AudioSource>().Any(source => source.clip?.name == "Welcome"), Is.True);
-            Click(welcome.Enter);
-            screens.HandleHostKey(KeyCode.Space);
             yield return WaitFor(() => lottery.gameObject.activeInHierarchy && lottery.Draw.IsInteractable());
             Assert.That(Label(lottery.Draw.transform, "Caption").text, Is.EqualTo("开始抽奖"));
             Assert.That(lottery.transform.Find("Statistics Panel").gameObject.activeSelf, Is.False);
@@ -130,10 +127,8 @@ namespace AnnualPartyLottery.Tests
             var sphere = UnityEngine.Object.FindObjectOfType<NameSphere>();
             var effect = sphere.Effects;
             Assert.That(effect, Is.Not.Null);
-            var welcome = screens.GetComponentInChildren<WelcomeScreen>(true);
             var lottery = screens.GetComponentInChildren<LotteryScreen>(true);
             var winner = screens.GetComponentInChildren<WinnerScreen>(true);
-            Click(welcome.Enter);
             yield return WaitFor(() => lottery.gameObject.activeInHierarchy && lottery.Draw.IsInteractable());
             Assert.That(effect.State, Is.EqualTo(EnergyVisualState.Idle));
             Capture("E01-Before");
@@ -307,8 +302,14 @@ namespace AnnualPartyLottery.Tests
         }
 
         [UnityTest]
-        public IEnumerator EscapeNavigatesSafelyAndCancellationKeepsTheWelcomeScreen()
+        public IEnumerator EscapeAndCancelKeepTheIdleStarfield()
         {
+            var lottery = screens.GetComponentInChildren<LotteryScreen>(true);
+            yield return WaitFor(() => lottery.gameObject.activeInHierarchy && lottery.Draw.IsInteractable());
+            Assert.That(screens.transform.Find("WelcomePanel"), Is.Null);
+            Assert.That(screens.transform.Find("Entry Prompt"), Is.Null);
+            var sphere = UnityEngine.Object.FindObjectOfType<NameSphere>();
+            var displayed = sphere.GetDisplayedParticipantIds().ToArray();
             var popup = screens.transform.Find("Confirm Exit").gameObject;
             screens.HandleHostKey(KeyCode.Escape);
             Assert.That(popup.activeSelf, Is.True);
@@ -319,13 +320,14 @@ namespace AnnualPartyLottery.Tests
             Click(popup.GetComponentsInChildren<Button>().First(button => button.name == "Cancel Exit"));
             Assert.That(popup.activeSelf, Is.False);
             yield return null;
-            screens.HandleHostKey(KeyCode.Space);
-            var lottery = screens.GetComponentInChildren<LotteryScreen>(true);
-            yield return WaitFor(() => lottery.gameObject.activeInHierarchy && lottery.Draw.IsInteractable());
+            Assert.That(lottery.Draw.IsInteractable(), Is.True);
+            CollectionAssert.AreEqual(displayed, sphere.GetDisplayedParticipantIds());
             screens.HandleHostKey(KeyCode.Escape);
-            var welcome = screens.GetComponentInChildren<WelcomeScreen>(true);
-            yield return WaitFor(() => welcome.gameObject.activeInHierarchy && welcome.Enter.IsInteractable());
-            Assert.That(welcome.gameObject.activeInHierarchy, Is.True);
+            Assert.That(popup.activeSelf, Is.True);
+            yield return null;
+            screens.HandleHostKey(KeyCode.Escape);
+            Assert.That(popup.activeSelf, Is.False);
+            Assert.That(lottery.gameObject.activeInHierarchy && lottery.Draw.IsInteractable(), Is.True);
         }
 
         [UnityTest]

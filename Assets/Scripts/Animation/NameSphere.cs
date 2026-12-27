@@ -47,6 +47,29 @@ namespace AnnualPartyLottery
         private Shuttle[] shuttles;
         private readonly Vector3[] threadPath = new Vector3[15];
         private float weaveStart;
+        private GildedInk ink, plaqueInk, riverInk, gateInk, firstInk;
+        private bool writing;
+        internal bool InkReady => ink != null && ink.Ready;
+
+        internal void PrepareInk(InkTheme theme)
+        {
+            bool river = theme == InkTheme.River, gates = theme == InkTheme.Gates;
+            bool first = theme == InkTheme.First;
+            ink = first ? firstInk : gates ? gateInk : river ? riverInk : plaqueInk;
+            if (starfield == null) return;
+            if (ink == null)
+            {
+                var shader = Resources.Load<Shader>(first ? "FirstInk" : gates ? "GateInk" : river ? "StarInkRiver" : "GildedInkWeave");
+                var strokes = Resources.Load<TextAsset>(first ? "FirstBrush" : gates ? "GateBrush" : river ? "RiverBrush" : "FourthBrush");
+                if (shader == null || !shader.isSupported || strokes == null) return;
+                ink = new GildedInk(field, RenderLayer, font, shader, strokes, theme);
+                if (first) firstInk = ink;
+                else if (gates) gateInk = ink;
+                else if (river) riverInk = ink;
+                else plaqueInk = ink;
+            }
+            ink.Prepare(candidates);
+        }
 
         public bool FirstWeave { get; set; }
         public IReadOnlyList<string> RevealedIds => revealedIds.AsReadOnly();
@@ -185,6 +208,8 @@ namespace AnnualPartyLottery
             if (!visible)
             {
                 FirstWeave = false;
+                writing = false;
+                ink?.Clear();
                 energy?.ResetStage();
                 dust.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                 burstLeft.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -200,13 +225,20 @@ namespace AnnualPartyLottery
                 dust.Play();
         }
 
-        internal void BeginCeremony(IAwardCeremony cue)
+        internal void BeginCeremony(IAwardCeremony cue, bool withInk = false)
         {
-            FirstWeave &= cue.Shape == PrizeShape.Vortex || cue.Shape == PrizeShape.Constellation;
-            if (FirstWeave)
+            writing = withInk && FirstWeave && InkReady;
+            if (writing)
             {
                 ceremony.Reset();
-                BeginWeave(cue.GatherSeconds);
+                weaveStart = Time.unscaledTime;
+                starfield.BeginGather(cue.GatherSeconds + ink.Lead, 0);
+                ink.Begin(cards, candidates, starfield, frustum.y / 540f);
+            }
+            else if (FirstWeave)
+            {
+                ceremony.Reset();
+                BeginWeave(cue.GatherSeconds, cue.Shape);
             }
             else
             {
@@ -224,6 +256,7 @@ namespace AnnualPartyLottery
         {
             public Vector2 Origin, Drift, Bend;
             public float Depth, LandingX, Arrival, Handover, Trail;
+            public PrizeShape Shape;
 
             public Vector2 Sample(float seconds)
             {
@@ -234,12 +267,31 @@ namespace AnnualPartyLottery
                 float x = LandingX + 105 * (t - 3.17f) * Mathf.SmoothStep(0, 1, t / 2.25f);
                 // FirstWeave's moving gold thread, relative to the camera centre.
                 float y = -75 - 65 * Mathf.Sin((960 + x) / 248 + .6f * t);
+                if (Shape == PrizeShape.Sphere)
+                {
+                    // Upper embroidered hem in Studio/Plaques/satin.vert. The
+                    // screen-space y axis here points up instead of down.
+                    x = LandingX + 89 * (t - 2.42f);
+                    float phase = x / 307 - .96f * t;
+                    float growth = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(1.45f, 3.34f, t));
+                    float halfWidth = (4 + 126 * growth) * (.89f + .15f * Mathf.Cos(1.6f * phase + .2f * t));
+                    y = -60 - 144 * Mathf.Sin(phase) + .14f * x + .97f * halfWidth;
+                }
+                else if (Shape == PrizeShape.Galaxy)
+                {
+                    // Same first bend and pinhole camera as Studio/River/journey.glsl.
+                    float distance = LandingX + (t - 2.54f) * .94f;
+                    float lateral = 4.5f - 8.5f * Mathf.Cos((distance - 5) * Mathf.PI / 10);
+                    float scale = 1150f / (distance * Mathf.Cos(.29f) + 3.4f * Mathf.Sin(.29f));
+                    x = lateral * scale;
+                    y = (distance * Mathf.Sin(.29f) - 3.4f * Mathf.Cos(.29f)) * scale;
+                }
                 var path = Vector2.Lerp(launch, new Vector2(x, y), travel);
                 return path + Bend * (4 * travel * (1 - travel));
             }
         }
 
-        private void BeginWeave(float seconds)
+        private void BeginWeave(float seconds, PrizeShape shape)
         {
             // Assign each name a landing spot in its current left-to-right order.
             // Only the visual index is sorted. The roster and transforms stay intact.
@@ -267,6 +319,20 @@ namespace AnnualPartyLottery
                 yarn.Arrival = 2.22f + .96f * u + .31f * variation;
                 yarn.Trail = .42f + .26f * Mathf.Repeat(k * .618034f, 1);
                 yarn.Handover = 3.29f + .63f * u + .065f * variation;
+                yarn.Shape = shape;
+                if (shape == PrizeShape.Sphere)
+                {
+                    yarn.Arrival = 1.48f + .91f * u + .21f * variation;
+                    yarn.Handover = yarn.Arrival + .53f;
+                    yarn.Bend = new Vector2(69 * Mathf.Cos(phase), 111 * Mathf.Sin(phase * 1.37f));
+                }
+                else if (shape == PrizeShape.Galaxy)
+                {
+                    yarn.LandingX = Mathf.Lerp(5.33f, 11.9f, u);
+                    yarn.Arrival = 1.87f + .68f * u + .19f * variation;
+                    yarn.Handover = 2.6f + .53f * u + .08f * variation;
+                    yarn.Bend.y += 58 * Mathf.Cos(phase * .71f);
+                }
             }
         }
 
@@ -330,6 +396,13 @@ namespace AnnualPartyLottery
             if (!stageVisible || !field.gameObject.activeSelf)
                 return;
             motion.Advance(Time.unscaledDeltaTime);
+            if (writing)
+            {
+                starfield.Advance(Time.unscaledDeltaTime);
+                starlight.Draw(Time.unscaledDeltaTime, starfield);
+                ink.Draw(Time.unscaledTime - weaveStart, frustum.y / 540f, cameraToField, ceremony);
+                return;
+            }
             if (FirstWeave && shuttles != null)
             {
                 DrawWeave();
@@ -598,6 +671,10 @@ namespace AnnualPartyLottery
             Destroy(afterimages);
             motionTrail?.Dispose();
             starlight?.Dispose();
+            plaqueInk?.Dispose();
+            riverInk?.Dispose();
+            gateInk?.Dispose();
+            firstInk?.Dispose();
             ceremony?.Dispose();
         }
     }

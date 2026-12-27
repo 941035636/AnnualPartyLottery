@@ -19,8 +19,18 @@ namespace AnnualPartyLottery
 
     internal static class AwardCeremonies
     {
-        private static readonly IAwardCeremony Fourth = new Cue(PrizeShape.Sphere, "鎏金聚福", 3, 4.5f, 1.5f, .8f, 1, 1.7f, 5, .075f);
-        private static readonly IAwardCeremony Third = new Cue(PrizeShape.Galaxy, "星河揽福", 3.3f, 5.4f, 1.4f, .8f, 1.1f, 2, 4, .11f);
+        // Ten blank plaques finish assembling at 11.1 s. Commit at 12.5 s,
+        // then let the live result layer follow the four seconds of flips.
+        internal const float PlaqueRevealSeconds = 4f;
+        private static readonly IAwardCeremony Fourth = new Cue(PrizeShape.Sphere, "鎏金聚福",
+            3.3f, 5, 2.8f, 1.4f, 0, PlaqueRevealSeconds, 5, .215f);
+        internal static readonly IAwardCeremony ClassicFourth =
+            new Cue(PrizeShape.Sphere, "鎏金聚福", 3, 4.5f, 1.5f, .8f, 1, 1.7f, 5, .075f);
+        // RiverJourney is authored at 30 fps. At 10 s the first lamp lights.
+        // Preroll the lake at frame 419, commit at 432, then hand off at 476.
+        // These are elapsed seconds; the decoder never advances the draw.
+        private static readonly IAwardCeremony Third = new Cue(PrizeShape.Galaxy, "星河揽运",
+            3.3f, 6.7f, 119f / 30, 13f / 30, 44f / 30, 2.7f, 4, .15f);
         private static readonly IAwardCeremony Second = new Cue(PrizeShape.Constellation, "五福临门", 4, 8, 3, 1, 1, 3, 5, .28f);
         private static readonly IAwardCeremony First = new Cue(PrizeShape.Vortex, "三羊开泰", 4, 8, 3, 1, 1, 4, 1, 0);
 

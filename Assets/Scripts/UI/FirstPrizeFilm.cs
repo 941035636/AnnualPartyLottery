@@ -13,12 +13,12 @@ namespace AnnualPartyLottery
     // block the show clock, decide the draw or postpone the committed result.
     internal sealed class FirstPrizeFilm : MonoBehaviour
     {
-        private sealed class Layer
+        internal sealed class Layer
         {
             private readonly VideoPlayer player;
             private readonly RenderTexture texture;
             private readonly RawImage image;
-            private bool requested, failed, hasFrame;
+            private bool requested, failed, hasFrame, stopped;
 
             internal Layer(RawImage output, string file, bool loop)
             {
@@ -43,7 +43,15 @@ namespace AnnualPartyLottery
             }
 
             internal bool Ready => !failed && player.isPrepared;
+            internal bool Failed => failed;
             internal bool Visible => image.enabled;
+            internal void PrepareAgain()
+            {
+                if (!stopped || failed) return;
+                stopped = false;
+                player.Prepare();
+            }
+
             internal void Play()
             {
                 if (requested || failed) return;
@@ -76,6 +84,7 @@ namespace AnnualPartyLottery
                 image.enabled = false;
                 if (!requested) return;
                 requested = hasFrame = false;
+                stopped = true;
                 player.Stop();
             }
 
@@ -107,20 +116,30 @@ namespace AnnualPartyLottery
             if (font != null)
             {
                 font.name = "First Prize Inscription";
-                font.TryAddCharacters(config.Settings.annualTitle + "一等奖二等奖" +
+                font.TryAddCharacters(config.Settings.annualTitle + "一等奖二等奖三等奖四等奖" +
+                    AwardCeremonies.ForAward("third").Theme + "鎏金聚福" +
                     string.Concat(config.Participants.Select(person => person.Name)));
             }
             return font;
         }
 
         internal bool Gates { get; set; }
-        internal bool Available => opening != null && sunrise != null;
+        internal bool River { get; set; }
+        internal bool Plaques { get; set; }
+        internal bool Available => opening != null && sunrise != null &&
+            (!Plaques || (!opening.Failed && !sunrise.Failed));
 
         internal void Prepare()
         {
-            var introFile = Gates ? "FiveGates.mp4" : "FirstWeave.mp4";
-            var loopFile = Gates ? "FiveBlessings.mp4" : "FirstSunrise.mp4";
-            if (opening != null || !File.Exists(Path.Combine(Application.streamingAssetsPath, introFile))
+            var introFile = Plaques ? "PlaqueJourney.mp4" : River ? "RiverJourney.mp4" : Gates ? "FiveGates.mp4" : "FirstWeave.mp4";
+            var loopFile = Plaques ? "PlaqueGlory.mp4" : River ? "RiverLanterns.mp4" : Gates ? "FiveBlessings.mp4" : "FirstSunrise.mp4";
+            if (opening != null)
+            {
+                opening.PrepareAgain();
+                sunrise?.PrepareAgain();
+                return;
+            }
+            if (!File.Exists(Path.Combine(Application.streamingAssetsPath, introFile))
                 || !File.Exists(Path.Combine(Application.streamingAssetsPath, loopFile))) return;
             var intro = Place(transform, "Embroidered Landscape", ScreenRect).gameObject.AddComponent<RawImage>();
             opening = new Layer(intro, introFile, false);
@@ -128,9 +147,11 @@ namespace AnnualPartyLottery
             sunrise = new Layer(resultImage, loopFile, true);
         }
 
+        internal bool Ready => opening != null && sunrise != null && opening.Ready && sunrise.Ready;
+
         internal bool Begin()
         {
-            if (opening == null || sunrise == null || !opening.Ready || !sunrise.Ready) return false;
+            if (!Ready) return false;
             opening.Play();
             startTime = Time.unscaledTime;
             showing = true;
@@ -138,12 +159,28 @@ namespace AnnualPartyLottery
         }
 
         // Decode the empty plate under the hero shot. It stays hidden until commit.
-        internal void PrerollResult() => sunrise?.Play();
+        internal void PrerollResult()
+        {
+            // PlaqueGlory starts with the first flip after the commit. Its
+            // fourth second is phase-matched to the last frame of PlaqueJourney.
+            if (!Plaques) sunrise?.Play();
+        }
 
         internal void Unveil(float seconds)
         {
             if (sunrise == null) return;
             sunrise.Play();
+            if (Plaques && showing)
+            {
+                if (unveiling) return;
+                unveiling = true;
+                unveilAt = Time.unscaledTime;
+                duration = AwardCeremonies.PlaqueRevealSeconds;
+                return;
+            }
+            // The film ends with eight silk lanterns at their UI anchors. Keep the last
+            // frame until ShowResult switches to the matching UI on the same frame.
+            if (River && seconds > 0) return;
             unveiling = true;
             duration = seconds;
             unveilAt = Time.unscaledTime;
@@ -161,10 +198,12 @@ namespace AnnualPartyLottery
                 opening.Display(Mathf.SmoothStep(0, 1, (Time.unscaledTime - startTime) / 1.4f));
             if (!unveiling) return;
             var t = duration <= 0 ? 1 : Mathf.Clamp01((Time.unscaledTime - unveilAt) / duration);
-            // Both gate plates share the same axes and threshold. Settle into
-            // the loop without sweeping across the five open doorways.
-            resultImage.SetProgress(Gates ? 1 : t);
+            // Keep the original moving plaque faces under the live labels.
+            // A restored draw has no opening in progress and skips the flips.
+            if (Plaques && showing && t < 1 && !opening.Failed) return;
+            resultImage.SetProgress(Gates || River || Plaques ? 1 : t);
             sunrise.Display(Gates ? Mathf.SmoothStep(0, 1, t) : 1);
+            if (Plaques && !sunrise.Visible) return;
             if (t < 1) return;
             if (showing)
             {

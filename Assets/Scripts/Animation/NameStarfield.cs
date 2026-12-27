@@ -6,24 +6,21 @@ namespace AnnualPartyLottery
 {
     internal sealed class NameStarfield
     {
-        // The five depths share a perspective camera. Only the spacing pass uses
-        // 1080p coordinates, so a world-space move still produces real parallax.
+        // Every name gets a turn at the same near plane. Text stays a fixed size
+        // in world space; perspective, not a font swap, carries it toward the viewer.
         private struct Lane
         {
             public Vector3 Origin, Previous, Next;
             public Vector2 Anchor, HalfSize, Center, Extent, Offset;
-            public float Depth, Phase, Pace, Sway, Travel, Scale, Ink, Tint, Clearance;
-            public int Band, Neighbor;
+            public float Pass, Phase, Pace, Sway, Travel, Scale, Ink, Tint;
+            public int Neighbor;
         }
 
-        private static readonly float[] DepthStops = { 6.3f, 9.1f, 14.1f, 21.2f, 30.5f, 43.5f };
-        private static readonly float[] SparsePixels = { 61, 40, 27, 19, 14 };
-        private static readonly float[] DensePixels = { 50, 32, 19, 14, 11 };
+        private const float NearPlane = 8.5f, PassSeconds = 12f;
         private const float Step = 1f / 60;
         private const int Columns = 24, Rows = 27;
         private readonly int[] cells = new int[Columns * Rows];
         private Lane[] lanes = Array.Empty<Lane>();
-        private int[] farToNear = Array.Empty<int>();
         private float age, remainder, gatherAge, duration, focalLength, spacing;
         private Vector2 frustum;
         private Matrix4x4 fieldToCamera;
@@ -33,66 +30,43 @@ namespace AnnualPartyLottery
 
         internal void Reset(List<NameCard> cards, int count, Vector2 halfFrustum, Matrix4x4 cameraToField)
         {
-            if (lanes.Length != count)
-            {
-                lanes = new Lane[count];
-                farToNear = new int[count];
-            }
+            if (lanes.Length != count) lanes = new Lane[count];
             frustum = halfFrustum;
             focalLength = 540f / frustum.y;
             fieldToCamera = cameraToField.inverse;
             age = remainder = gatherAge = duration = 0;
-            float density = Mathf.Sqrt(Mathf.InverseLerp(100, 1000, count));
-            spacing = Mathf.Lerp(1.25f, 1.07f, density);
-            float edge = Mathf.Min(.05f, 4f / Mathf.Max(count, 1));
-            float near = edge + Mathf.Min(.12f, 18f / Mathf.Max(count, 1));
-            float middle = Mathf.Lerp(near, 1f, Mathf.Lerp(.32f, .16f, density));
-            float far = Mathf.Lerp(middle, 1f, .47f);
-            int passes = 0;
+            // Reserve room for the longest name at the front, and leave the rear
+            // plane legible. Denser lists use a smaller footprint at both extremes.
+            float density = Mathf.InverseLerp(42, 100, count);
+            float crowd = Mathf.Sqrt(Mathf.Min(1f, 100f / Mathf.Max(1, count)));
+            float nearHeight = Mathf.Lerp(65, 55, density) * crowd;
+            float farHeight = Mathf.Lerp(26, 22, density) * crowd;
+            spacing = Mathf.Lerp(1.31f, 1.19f, density);
+
             for (int i = 0; i < count; i++)
             {
                 int index = i + 1;
-                float layer = Sample(index, 5), seed = Sample(index, 7);
-                int band = layer < edge ? 0 : layer < near ? 1 : layer < middle ? 2 : layer < far ? 3 : 4;
-                float depth = Mathf.Lerp(DepthStops[band], DepthStops[band + 1], seed);
-                float tint = (band + seed * .62f) / 4.62f;
-                float x = Mathf.Lerp(-895, 895, Sample(index, 2));
-                float y = Mathf.Lerp(-357, 292, Sample(index, 3));
-                float phase = 2 * Mathf.PI * seed;
-                if (band == 0)
-                {
-                    // Stagger the passes between wings and avoid the host controls.
-                    x = (passes % 2 == 0 ? -1 : 1) * 573;
-                    y = (passes < 2 ? 95 : -141) + 60 * (seed - .5f);
-                    phase = passes++ * 1.57f + .25f;
-                }
                 Vector2 size = cards[i].MeasureStar();
-                float pixels = Mathf.Lerp(SparsePixels[band], DensePixels[band], density)
-                    * Mathf.Lerp(.9f, 1.1f, Sample(index, 11));
-                float scale = Mathf.Min(pixels / size.y, 225 / size.x) * depth / focalLength;
+                float pixels = nearHeight * Mathf.Lerp(.94f, 1.08f, Sample(index, 11));
+                float scale = Mathf.Min(pixels / size.y, 408 / size.x) * NearPlane / focalLength;
+                float back = size.y * scale * focalLength / farHeight;
+                float x = Mathf.Lerp(-826, 826, Sample(index, 2));
+                float y = Mathf.Lerp(-334, 278, Sample(index, 3));
                 lanes[i] = new Lane
                 {
-                    Band = band,
-                    Anchor = new Vector2(x, y) * (depth / focalLength),
+                    // Different low-discrepancy sequences for depth, orbit and position.
+                    // The visual phase never changes the order or identity of the cards.
+                    Pass = 2 * Mathf.PI * Sample(index, 5),
+                    Phase = 2 * Mathf.PI * Sample(index, 7),
+                    Anchor = new Vector2(x, y) * (NearPlane / focalLength),
                     HalfSize = size * (.5f * scale * focalLength),
-                    Depth = depth,
-                    Phase = phase,
-                    Pace = Mathf.Lerp(.59f, .18f, tint) * Mathf.Lerp(.83f, 1.22f, Sample(index, 13)),
-                    Sway = Mathf.Lerp(103, 16, tint) * depth / focalLength,
-                    Travel = depth * (band == 0 ? .39f : Mathf.Lerp(.32f, .06f, tint)),
+                    Pace = Mathf.Lerp(.29f, .58f, Sample(index, 13)),
+                    Sway = Mathf.Lerp(66, 139, Sample(index, 17)) * NearPlane / focalLength,
+                    Travel = Mathf.Max(1, back - NearPlane),
                     Scale = scale,
-                    Ink = Mathf.Lerp(1f, .54f, tint * tint),
-                    Tint = tint,
-                    Clearance = 1
+                    Ink = 1
                 };
             }
-
-            // Keep participant order intact. This second index is for proximity queries only.
-            int cursor = 0;
-            for (int band = 4; band >= 0; band--)
-                for (int i = 0; i < count; i++)
-                    if (lanes[i].Band == band)
-                        farToNear[cursor++] = i;
 
             // Settle overlapping bounds before the first visible frame.
             for (int i = 0; i < 20; i++)
@@ -133,21 +107,25 @@ namespace AnnualPartyLottery
         {
             Array.Clear(cells, 0, cells.Length);
             Vector2 largest = Vector2.zero;
-            foreach (int i in farToNear)
+            for (int i = 0; i < lanes.Length; i++)
             {
                 ref Lane lane = ref lanes[i];
                 float phase = lane.Phase + time * lane.Pace;
-                float z = lane.Depth - lane.Travel * Mathf.Cos(phase);
-                // Distant paths tilt towards the optical axis as they approach.
-                // This leaves space at the edges for the fast foreground passes.
-                float inward = lane.Band == 0 ? 1 : Mathf.Lerp(1, z / lane.Depth, .65f);
-                float x = lane.Anchor.x * inward + lane.Sway * Mathf.Sin(phase * .86f + lane.Phase);
-                float y = lane.Anchor.y * inward + lane.Sway * .5f * Mathf.Cos(phase * .79f - lane.Phase * 2);
+                float pass = lane.Pass + time * (2 * Mathf.PI / PassSeconds);
+                float depth = .5f - .5f * Mathf.Cos(pass);
+                float z = NearPlane + lane.Travel * depth;
+                lane.Tint = .04f + .81f * depth;
+                lane.Ink = 1 - .27f * depth;
+
+                // Guide the orbit inward as it recedes. The independent lateral
+                // motion still has stronger parallax in the foreground.
+                float inward = Mathf.Lerp(z / NearPlane, 1, .17f);
+                float x = lane.Anchor.x * inward + lane.Sway * Mathf.Sin(phase);
+                float y = lane.Anchor.y * inward + lane.Sway * .53f * Mathf.Cos(phase * .79f - lane.Phase * 2);
                 var projected = new Vector2(x, y) * (focalLength / z);
-                lane.Extent = lane.HalfSize * ((lane.Band == 0 ? 1 : spacing) / z);
-                lane.Center = projected + lane.Offset * .997f;
-                if (lane.Band != 0)
-                    KeepInStage(ref lane);
+                lane.Extent = lane.HalfSize * (spacing / z);
+                lane.Center = projected + lane.Offset * .994f;
+                KeepInStage(ref lane);
 
                 // A cell contains a linked list of earlier centers. Search just the
                 // cells that could touch this label, including unusually long names.
@@ -172,8 +150,7 @@ namespace AnnualPartyLottery
             for (int i = 0; i < lanes.Length; i++)
             {
                 ref Lane lane = ref lanes[i];
-                if (lane.Band != 0)
-                    KeepInStage(ref lane);
+                KeepInStage(ref lane);
                 lane.Offset = lane.Center - new Vector2(lane.Next.x, lane.Next.y);
                 lane.Next.x = lane.Center.x * lane.Next.z / focalLength;
                 lane.Next.y = lane.Center.y * lane.Next.z / focalLength;
@@ -198,11 +175,11 @@ namespace AnnualPartyLottery
             var delta = front.Center - back.Center;
             var distance = front.Extent + back.Extent;
             float dx = distance.x - Mathf.Abs(delta.x), dy = distance.y - Mathf.Abs(delta.y);
-            if (dx <= 0 || dy <= 0 || back.Band == 0) return;
+            if (dx <= 0 || dy <= 0) return;
             // Prefer sliding along the shorter exit, giving closer names more inertia.
             var move = dx < dy ? new Vector2(Mathf.Sign(delta.x) * dx, 0) :
                 new Vector2(0, Mathf.Sign(delta.y) * dy);
-            float share = front.Band == 0 ? 0 : front.Tint / (front.Tint + back.Tint);
+            float share = (.12f + front.Tint) / (.24f + front.Tint + back.Tint);
             move *= .84f;
             front.Center += move * share;
             back.Center -= move * (1 - share);
@@ -219,15 +196,13 @@ namespace AnnualPartyLottery
             {
                 var point = Vector3.LerpUnclamped(lane.Previous, lane.Next, remainder / Step);
                 position = lane.Origin = cameraToField.MultiplyPoint3x4(point);
-                float outer = (Mathf.Abs(point.x) * focalLength + lane.HalfSize.x) / point.z;
-                safe = lane.Clearance = lane.Band == 0 ?
-                    1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(858, 1090, outer)) : 1;
+                safe = 1;
             }
             else
             {
                 position = Path(index, sphereTarget, progress);
                 progress = Arrival(progress, lane.Tint);
-                safe = Mathf.Lerp(lane.Clearance, FieldClearance(position), Mathf.SmoothStep(0, 1, progress * 4));
+                safe = Mathf.Lerp(1, FieldClearance(position), Mathf.SmoothStep(0, 1, progress * 4));
             }
             card.PoseStar(position, Mathf.Lerp(lane.Scale, sphereScale, progress),
                 Mathf.Lerp(lane.Ink, sphereOpacity, progress) * safe, Mathf.Lerp(lane.Tint, .43f, progress));
@@ -247,11 +222,19 @@ namespace AnnualPartyLottery
             drift = (new Vector2(velocity.x, velocity.y) * focalLength - pixel * velocity.z) / depth;
         }
 
+        internal void PenStyle(int index, out float scale, out float alpha, out float tint)
+        {
+            ref Lane lane = ref lanes[index];
+            scale = lane.Scale;
+            alpha = lane.Ink;
+            tint = lane.Tint;
+        }
+
         internal float ThreadInk(NameCard card, int index, Vector3 position, float travel, float fold)
         {
             ref Lane lane = ref lanes[index];
             float scale = Mathf.Lerp(1, .83f, travel) * Mathf.Lerp(1, .09f, fold);
-            float alpha = Mathf.Lerp(lane.Ink, 1, travel) * Mathf.Lerp(lane.Clearance, 1, travel);
+            float alpha = Mathf.Lerp(lane.Ink, 1, travel);
             card.PoseThread(position, lane.Scale * scale, alpha * (1 - fold),
                 Mathf.Lerp(lane.Tint, 1, travel), fold);
             return lane.HalfSize.x * scale;

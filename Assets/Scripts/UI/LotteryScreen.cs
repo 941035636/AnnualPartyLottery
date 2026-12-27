@@ -152,6 +152,23 @@ namespace AnnualPartyLottery
 
         public void SetHostMessage(string message) => stateDetail.text = message;
 
+        private BrocadeStage brocade;
+        internal void DressStage(AppSettings settings, TMP_FontAsset font)
+        {
+            if (font != null) font.TryAddCharacters(settings.companyName + settings.annualTitle +
+                "一二三四等奖0123456789名 ·开始抽奖");
+            brocade = new BrocadeStage(font, annualTitle, lotteryTitle, stateTitle, stateDetail, Draw, drawCaption);
+            brocade.Inscribe(settings, annualTitle);
+        }
+
+        internal void Backdrop(RawImage image, Texture fallback, bool visible)
+        {
+            if (brocade != null) brocade.Backdrop(image, fallback, visible);
+            else Display(image, fallback, 16f/9f, true);
+        }
+
+        private void OnDestroy() => brocade?.Release();
+
         private CanvasGroup action, haloOpacity;
         private float fadeStarted;
 
@@ -184,9 +201,11 @@ namespace AnnualPartyLottery
                     transform.Find("Title Rule Accent") };
                 weaveHeader = new CanvasGroup[items.Length];
                 for (int i = 0; i < items.Length; ++i)
-                    if (items[i] != null)
-                        weaveHeader[i] = items[i].GetComponent<CanvasGroup>() ?? items[i].gameObject.AddComponent<CanvasGroup>();
+                    // In Play Mode a missing Unity component can be a managed placeholder.
+                    if (items[i] != null && !items[i].TryGetComponent(out weaveHeader[i]))
+                        weaveHeader[i] = items[i].gameObject.AddComponent<CanvasGroup>();
             }
+            brocade?.Fade(opacity);
             foreach (var group in weaveHeader)
                 if (group != null && group.alpha != opacity) group.alpha = opacity;
         }
@@ -210,9 +229,9 @@ namespace AnnualPartyLottery
             else action.alpha = haloOpacity.alpha = 0;
             action.blocksRaycasts = idle;
             Draw.interactable = idle;
-            stateTitle.text = info.Award.Name;
-            stateDetail.text = phase == CeremonyPhase.Protected ? "本轮开奖暂停，请等待工作人员处理" :
-                $"本轮 {info.Award.TotalCount} 人中奖";
+            brocade?.Cue(phase, info.AwardIndex);
+            stateTitle.text = $"{info.Award.Name} · {info.Award.TotalCount}名";
+            stateDetail.text = phase == CeremonyPhase.Protected ? "本轮开奖暂停，请等待工作人员处理" : "";
         }
 
         public void BeginRevealLight(float duration)
@@ -223,6 +242,7 @@ namespace AnnualPartyLottery
 
         private void LateUpdate()
         {
+            brocade?.Tick();
             if (action != null && !action.blocksRaycasts && action.alpha > 0)
                 action.alpha = haloOpacity.alpha = 1 - Mathf.SmoothStep(0, 1, (Time.unscaledTime - fadeStarted) / .42f);
             if (revealAt >= 0)

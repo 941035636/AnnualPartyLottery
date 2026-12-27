@@ -15,9 +15,16 @@ namespace AnnualPartyLottery
             Root = Path.GetFullPath(root);
         }
 
-        public string Participants(bool rehearsal) => rehearsal
-            ? Path.Combine(Root, "Config", "Rehearsal", "Participants.xlsx")
-            : Path.Combine(Root, "Config", "Participants.xlsx");
+        public string Participants(bool rehearsal)
+        {
+            if (!rehearsal) return Path.Combine(Root, "Config", "Participants.xlsx");
+#if UNITY_EDITOR
+            // Local preview only. UserSettings is never copied by the Windows build.
+            var preview = Path.Combine(Root, "UserSettings", "Rehearsal", "Participants.xlsx");
+            if (File.Exists(preview)) return preview;
+#endif
+            return Path.Combine(Root, "Config", "Rehearsal", "Participants.xlsx");
+        }
 
         public string Logs(bool rehearsal) => rehearsal
             ? Path.Combine(Root, "Logs", "Rehearsal")

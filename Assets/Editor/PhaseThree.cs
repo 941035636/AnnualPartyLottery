@@ -22,8 +22,7 @@ namespace AnnualPartyLottery.Editor
             var screen = UiKit.Place(stage, "Gala Screens", UiKit.ScreenRect).gameObject.AddComponent<GalaScreens>();
             screen.Build(Object.FindObjectOfType<AppManager>(),
                 AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/Fonts/NotoSansSC SDF.asset"),
-                ImportArtwork("Assets/Artwork/GalaBackdrop.png"), ImportArtwork("Assets/Artwork/PrizePlaceholder.png"),
-                ImportArtwork("Assets/Artwork/WelcomeBackdrop.png"));
+                ImportArtwork("Assets/Artwork/GalaBackdrop.png"), ImportArtwork("Assets/Artwork/PrizePlaceholder.png"));
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
         }

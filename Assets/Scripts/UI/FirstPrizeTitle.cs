@@ -44,7 +44,7 @@ namespace AnnualPartyLottery
             rightRule = Rule(title, "Right", 0, 1214);
             var details = Place(panel, "Prize Details", ScreenRect);
             detailFade = details.gameObject.AddComponent<CanvasGroup>();
-            prize = ui.Label(details, "Prize", Area(620, 772, 680, 76), "", 40, Ivory);
+            prize = Gild(ui.Label(title, "Prize", ScreenRect, "", 81, Ivory), 3);
             artwork = ui.Picture(Place(details, "Frame", ScreenRect), "Prize Picture", ScreenRect);
         }
 
@@ -87,11 +87,9 @@ namespace AnnualPartyLottery
             Fit(winner.rectTransform, Area(210, 342, 1500, 402));
             Fit(identity.rectTransform, Area(550, 685, 820, 73));
             identity.fontSizeMax = 35;
-            prize.text = gift;
-            bool withCaption = picture != null && !string.IsNullOrEmpty(gift);
-            Fit((RectTransform)artwork.transform.parent, Area(withCaption ? 620 : 905, 755, 110, 110));
-            Fit(prize.rectTransform, withCaption ? Area(755, 772, 545, 76) : Area(620, 772, 680, 76));
-            prize.alignment = withCaption ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
+            Typeset(prize, font, gift, 3);
+            WinnerScreen.LayoutPrizeTitle(award, prize, leftRule, rightRule);
+            Fit((RectTransform)artwork.transform.parent, Area(905, 755, 110, 110));
             Display(artwork, picture, 1);
 
             Fit((RectTransform)next.transform, Area(816, 940, 288, 72));

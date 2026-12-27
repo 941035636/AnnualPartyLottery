@@ -43,7 +43,8 @@ namespace AnnualPartyLottery
             public string parent, payload, sha256;
         }
 
-        private readonly string directory, primary, pending, previous, marker, head, intent;
+        private readonly string eventDirectory, activeSession;
+        private string directory, primary, pending, previous, marker, head, intent;
         private readonly FileStream lease;
         private Snapshot snapshot;
         private Envelope current;
@@ -59,24 +60,33 @@ namespace AnnualPartyLottery
             if (settings.runMode != "production" || settings.allowRepeatWinning)
                 throw new ConfigurationException("正式会话要求正式模式并禁止重复中奖。");
             ProductionRules.ValidateEventId(settings.eventId);
-            directory = Path.Combine(root, "Production", settings.eventId.ToLowerInvariant());
-            primary = Path.Combine(directory, "session.json");
-            pending = Path.Combine(directory, "pending.json");
-            previous = Path.Combine(directory, "session.previous.json");
-            marker = Path.Combine(directory, "initialized");
-            head = Path.Combine(root, "production-" + settings.eventId.ToLowerInvariant() + ".head");
-            intent = Path.Combine(directory, "draw.intent");
+            eventDirectory = Path.Combine(root, "Production", settings.eventId.ToLowerInvariant());
+            activeSession = Path.Combine(eventDirectory, "active-session");
             try
             {
-                Directory.CreateDirectory(directory);
-                lease = new FileStream(Path.Combine(directory, "session.lock"), FileMode.OpenOrCreate,
+                Directory.CreateDirectory(eventDirectory);
+                // One lease covers the entire event, including the switch to another draw.
+                lease = new FileStream(Path.Combine(eventDirectory, "session.lock"), FileMode.OpenOrCreate,
                     FileAccess.ReadWrite, FileShare.None);
+                string active = null;
+                if (Exists(activeSession))
+                {
+                    active = File.ReadAllText(activeSession);
+                    if (!Guid.TryParseExact(active, "N", out _))
+                        throw new InvalidDataException("Invalid active session.");
+                    BindFiles(Path.Combine(eventDirectory, "Sessions", active), Path.Combine(root, "session-" + active + ".head"));
+                    if (!Exists(primary)) throw new InvalidDataException("Missing active session.");
+                }
+                else
+                    BindFiles(eventDirectory, Path.Combine(root, "production-" + settings.eventId.ToLowerInvariant() + ".head"));
                 var probe = Path.Combine(directory, "write-probe");
                 AtomicFile.Write(probe, "ok");
                 File.Delete(probe);
                 if (Exists(primary))
                 {
                     Reload(settings.eventId);
+                    if (active != null && snapshot.sessionId != active)
+                        throw new InvalidDataException("Active session mismatch.");
                     WasRecovered = true;
                 }
                 else
@@ -115,6 +125,50 @@ namespace AnnualPartyLottery
                     throw new ConfigurationException("无法打开或写入正式存储目录，请检查权限、磁盘空间和其他客户端实例。", error);
                 throw;
             }
+        }
+
+        private void BindFiles(string folder, string headPath)
+        {
+            directory = folder;
+            head = headPath;
+            primary = Path.Combine(directory, "session.json");
+            pending = Path.Combine(directory, "pending.json");
+            previous = Path.Combine(directory, "session.previous.json");
+            marker = Path.Combine(directory, "initialized");
+            intent = Path.Combine(directory, "draw.intent");
+        }
+
+        // Keep the immutable roster and prizes. Publish the new pointer only after the
+        // independent journal and its revision pin have both reached disk.
+        public void StartNextSession()
+        {
+            EnsureOpen();
+            if (!IsStarted || snapshot.state != "completed")
+                throw new InvalidOperationException("Finish all awards before starting a new session.");
+            Reload(snapshot.eventId);
+            if (snapshot.state != "completed" || (directory == eventDirectory ? Exists(activeSession) :
+                File.ReadAllText(activeSession) != snapshot.sessionId))
+                throw new InvalidDataException("The current session changed.");
+            var next = Copy();
+            next.sessionId = Guid.NewGuid().ToString("N");
+            next.createdUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+            next.revision = next.confirmed = 0;
+            next.rounds = Array.Empty<Round>();
+            next.state = "ready";
+            Validate(next, snapshot.eventId);
+            var first = Pack(next, "");
+            var folder = Path.Combine(eventDirectory, "Sessions", next.sessionId);
+            var pin = Path.Combine(Path.GetDirectoryName(head), "session-" + next.sessionId + ".head");
+            if (Directory.Exists(folder) || Exists(pin))
+                throw new IOException("Session already exists.");
+            Directory.CreateDirectory(folder);
+            AtomicFile.Write(Path.Combine(folder, "initialized"), "v2:" + next.sessionId);
+            AtomicFile.Write(Path.Combine(folder, "session.json"), JsonUtility.ToJson(first));
+            AtomicFile.Write(pin, first.sha256);
+            AtomicFile.Write(activeSession, next.sessionId);
+            BindFiles(folder, pin);
+            snapshot = next;
+            current = first;
         }
 
         public void ConfirmEntry()

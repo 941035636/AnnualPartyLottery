@@ -27,7 +27,10 @@ namespace AnnualPartyLottery.Tests
             Assert.That(EventSystem.current, Is.Not.Null);
             var app = Object.FindObjectOfType<AppManager>();
             Assert.That(app.Configuration.Settings.IsRehearsal, Is.True);
-            Assert.That(app.Configuration.Participants.Count, Is.EqualTo(1000));
+            var expected = ExcelService.ReadParticipants(app.Paths.Participants(true));
+            Assert.That(expected.Count, Is.GreaterThanOrEqualTo(24));
+            CollectionAssert.AreEqual(expected.Select(x => x.Id),
+                Object.FindObjectOfType<NameSphere>().GetDisplayedParticipantIds());
             var scaler = Object.FindObjectOfType<CanvasScaler>();
             Assert.That(scaler.referenceResolution, Is.EqualTo(new Vector2(1920, 1080)));
             Assert.That(scaler.uiScaleMode, Is.EqualTo(CanvasScaler.ScaleMode.ScaleWithScreenSize));
@@ -41,12 +44,22 @@ namespace AnnualPartyLottery.Tests
             Assert.That(stage.rect.height, Is.LessThanOrEqualTo(canvas.rect.height + 0.01f));
 
             var labels = stage.GetComponentsInChildren<TextMeshProUGUI>().Where(label => label.text.Length > 0).ToArray();
-            CollectionAssert.IsSubsetOf(new[] { "2027年会盛典", "幸运大抽奖", "彩排", "开始抽奖" },
-                labels.Select(label => label.text).ToArray());
+            var texts = labels.Select(label => label.text).ToArray();
+            var settings = app.Configuration.Settings;
+            CollectionAssert.IsSubsetOf(new[] { "2027", settings.companyName + "年会盛典",
+                "四等奖 · 10名", "开始抽奖" }, texts);
+            CollectionAssert.DoesNotContain(texts, "彩排");
+            CollectionAssert.DoesNotContain(texts, settings.lotteryTitle);
+            var background = stage.Find("Gala Screens/Backdrop Artwork");
+            Assert.That(background, Is.Not.Null);
+            var silk = background.GetComponent<RawImage>();
+            Assert.That(silk.texture.width, Is.EqualTo(3840));
+            Assert.That(silk.material.shader.name, Is.EqualTo("AnnualParty/Brocade"));
+            Assert.That(silk.material.GetTexture("_Skein"), Is.Not.Null);
             foreach (var label in labels)
             {
                 label.ForceMeshUpdate();
-                Assert.That(label.font.name, Is.EqualTo("NotoSansSC SDF"));
+                Assert.That(label.font.name, Is.EqualTo("First Prize Inscription"));
                 Assert.That(label.font.HasCharacters(label.text, out uint[] missing, false, true), Is.True,
                     $"Font is missing glyphs for {label.text}: {string.Join(", ", missing ?? new uint[0])}");
                 Assert.That(label.isTextOverflowing, Is.False, label.text);

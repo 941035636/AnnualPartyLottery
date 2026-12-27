@@ -40,6 +40,13 @@ namespace AnnualPartyLottery
         private SecondPrizeTitle gateTitle;
         private bool showingGates;
         internal bool GatePresentation { get; set; }
+        private ThirdPrizeTitle riverTitle;
+        private bool showingRiver;
+        internal bool RiverPresentation { get; set; }
+        private FourthPrizeTitle plaqueTitle;
+        private bool showingPlaques;
+        internal bool PlaquePresentation { get; set; }
+        internal bool RestoredPlaques { get; set; }
 
         internal void ConfigureFirst(string theme, TMP_FontAsset font = null)
         {
@@ -49,6 +56,38 @@ namespace AnnualPartyLottery
 
         internal static bool HasPrizeName(string value) =>
             !string.IsNullOrWhiteSpace(value) && value.Trim() != "待配置";
+
+        // Use two plain-text labels so configured gift names cannot inject TMP markup.
+        // Both labels share the heading's animation, with space reserved for the side rules.
+        internal static void LayoutPrizeTitle(TMP_Text award, TMP_Text gift, RectTransform left = null,
+            RectTransform right = null, float width = 1920, float center = .5f, float maxWidth = 1240)
+        {
+            bool visible = !string.IsNullOrEmpty(gift.text);
+            gift.gameObject.SetActive(visible);
+            var a = award.rectTransform;
+            var p = gift.rectTransform;
+            // Layout runs before the inactive winner panel has built its TMP meshes.
+            // Reserve one em per CJK glyph plus TMP's tracking in hundredths of an em.
+            float Width(TMP_Text t) => t.fontSizeMax *
+                (t.text.Length + (t.text.Length - 1) * t.characterSpacing * .01f) + 8;
+            float aw = Width(award);
+            float pw = visible ? Width(gift) : 0;
+            float scale = Mathf.Min(1, maxWidth / (aw + pw));
+            aw *= scale;
+            pw *= scale;
+            float start = center - (aw + pw) / (2 * width);
+            float y = 1 - a.anchorMax.y;
+            float h = a.anchorMax.y - a.anchorMin.y;
+            Fit(a, Part(start, y, aw / width, h));
+            Fit(p, Part(start + aw / width, y, pw / width, h));
+            if (left == null || right == null) return;
+            float offset = (aw + pw) * .5f + 26;
+            left.anchoredPosition = new Vector2(width * (.5f - left.anchorMax.x) - offset, left.anchoredPosition.y);
+            right.anchoredPosition = new Vector2(width * (.5f - right.anchorMin.x) + offset, right.anchoredPosition.y);
+        }
+
+        internal static string PrizeCaption(string gift) =>
+            HasPrizeName(gift) ? "（" + gift.Trim() + "）" : "";
 
         public void Build(UiKit ui)
         {
@@ -124,37 +163,48 @@ namespace AnnualPartyLottery
             award.text = result.Round.Award.Name;
             bool publicCeremony = ceremony != null;
             bool hasPrize = !publicCeremony || HasPrizeName(result.Round.Award.Prize);
-            prize.text = hasPrize ? result.Round.Award.Prize : "";
+            prize.text = hasPrize ? PrizeCaption(result.Round.Award.Prize) : "";
             prizeMark.enabled = !publicCeremony && artwork == null;
             prizeImage.gameObject.SetActive(artwork != null);
             Display(prizeImage, artwork, 1);
             bool centered = publicCeremony && artwork == null;
-            award.alignment = centered ? TextAlignmentOptions.Center : TextAlignmentOptions.Left;
-            Fit(award.rectTransform, centered ? Part(.08f, hasPrize ? .13f : .20f, .84f, hasPrize ? .38f : .60f) :
-                Part(.27f, .13f, .68f, .38f));
-            prize.alignment = centered ? TextAlignmentOptions.Center : TextAlignmentOptions.Left;
-            Fit(prize.rectTransform, centered ? Part(.08f, .55f, .84f, .28f) : Part(.27f, .55f, .68f, .28f));
+            award.alignment = prize.alignment = TextAlignmentOptions.MidlineGeoAligned;
+            Fit(award.rectTransform, Part(0, .15f, 1, .70f));
+            Gild(prize, 2);
+            prize.fontSizeMax = 35;
+            LayoutPrizeTitle(award, prize, width: 708, center: centered ? .5f : .61f,
+                maxWidth: centered ? 650 : 470);
             if (publicCeremony)
                 PrepareCelebration();
             SetPresentation(ceremony?.Shape == PrizeShape.Vortex && result.Winners.Count == 1,
-                GatePresentation && publicCeremony && result.Round.Award.Id == "second" && result.Winners.Count == 5);
+                GatePresentation && publicCeremony && result.Round.Award.Id == "second" && result.Winners.Count == 5,
+                RiverPresentation && publicCeremony && result.Round.Award.Id == "third" && result.Winners.Count == 8,
+                PlaquePresentation && publicCeremony && result.Round.Award.Id == "fourth" && result.Winners.Count == PageSize);
             ShowPage();
         }
 
-        private void SetPresentation(bool first, bool gates)
+        private void SetPresentation(bool first, bool gates, bool river, bool plaques)
         {
-            if (showingFirst == first && showingGates == gates) return;
+            if (showingFirst == first && showingGates == gates && showingRiver == river && showingPlaques == plaques) return;
             // Reset shared labels and navigation before the next inscription captures its defaults.
+            if (showingPlaques) plaqueTitle.Hide();
+            if (showingRiver) riverTitle.Hide();
             if (showingGates) gateTitle.Hide();
             if (showingFirst) firstTitle.Hide();
             showingFirst = first;
             showingGates = gates;
+            showingRiver = river;
+            showingPlaques = plaques;
             if (first && firstTitle == null)
                 firstTitle = new FirstPrizeTitle(transform, names[0], identities[0], Continue);
             if (gates && gateTitle == null)
                 gateTitle = new SecondPrizeTitle(transform, cards, names, identities, Continue);
+            if (river && riverTitle == null)
+                riverTitle = new ThirdPrizeTitle(transform, cards, names, identities, Continue);
+            if (plaques && plaqueTitle == null)
+                plaqueTitle = new FourthPrizeTitle(transform, cards, names, identities, Continue);
 
-            bool active = first || gates;
+            bool active = first || gates || river || plaques;
             foreach (string layer in new[] { "Ceremony Light", "Golden Rays", "Award Glow" })
                 transform.Find(layer).gameObject.SetActive(!active);
             headline.gameObject.SetActive(!active);
@@ -223,7 +273,7 @@ namespace AnnualPartyLottery
             cardEntrance = -1;
             var columns = forcedColumns > 0 ? Math.Min(forcedColumns, count) :
                 count <= 3 ? count : count == 4 ? 2 : count <= 6 ? 3 : 5;
-            if (lights != null && !showingFirst && !showingGates)
+            if (lights != null && !showingFirst && !showingGates && !showingRiver && !showingPlaques)
                 lights.Configure(count, columns, stagger, revealSeconds);
             var twoRows = count > columns;
             float width = columns == 1 ? .48f : columns == 2 ? .34f : columns == 3 ? .273f : .181f;
@@ -258,6 +308,14 @@ namespace AnnualPartyLottery
                 {
                     gateTitle.SetName(i, firstFont);
                 }
+                else if (showingRiver)
+                {
+                    riverTitle.SetName(i, firstFont);
+                }
+                else if (showingPlaques)
+                {
+                    plaqueTitle.SetName(i, firstFont);
+                }
                 else if (lights != null)
                 {
                     Fit(cards[i], lights.Slot(i));
@@ -282,6 +340,16 @@ namespace AnnualPartyLottery
                 gateTitle.Show(annualTitle, firstFont, award.text, prize.text, prizeImage.texture);
                 AnimateGates(0);
             }
+            else if (showingRiver)
+            {
+                riverTitle.Show(annualTitle, firstFont, award.text, prize.text, prizeImage.texture);
+                AnimateRiver(0);
+            }
+            else if (showingPlaques)
+            {
+                plaqueTitle.Show(annualTitle, firstFont, award.text, prize.text, prizeImage.texture);
+                AnimatePlaques(RestoredPlaques ? revealSeconds : 0);
+            }
             else if (showingFirst) AnimateFirst(0);
             else if (lights != null) AnimateCelebration(0);
             else ResizeEntrance(0);
@@ -289,6 +357,19 @@ namespace AnnualPartyLottery
 
         private void LateUpdate()
         {
+            if (showingPlaques)
+            {
+                if (cardEntrance < 0) cardEntrance = Time.unscaledTime;
+                if (!Continue.interactable)
+                    AnimatePlaques(RestoredPlaques ? revealSeconds : Time.unscaledTime - cardEntrance);
+                return;
+            }
+            if (showingRiver)
+            {
+                if (cardEntrance < 0) cardEntrance = Time.unscaledTime;
+                if (!Continue.interactable) AnimateRiver(Time.unscaledTime - cardEntrance);
+                return;
+            }
             if (showingGates)
             {
                 if (cardEntrance < 0) cardEntrance = Time.unscaledTime;
@@ -324,6 +405,18 @@ namespace AnnualPartyLottery
                 Continue.interactable = true;
             if (elapsed > finishAt && cards[visible - 1].localScale == Vector3.one) return;
             ResizeEntrance(elapsed);
+        }
+
+        private void AnimatePlaques(float elapsed)
+        {
+            plaqueTitle.Sample(elapsed, stagger, cardOpacity, buttonOpacity);
+            Continue.interactable = elapsed >= revealSeconds;
+        }
+
+        private void AnimateRiver(float elapsed)
+        {
+            riverTitle.Sample(Mathf.Clamp01(elapsed / revealSeconds), cardOpacity, buttonOpacity);
+            Continue.interactable = elapsed >= revealSeconds;
         }
 
         private void AnimateGates(float elapsed)

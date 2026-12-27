@@ -417,6 +417,56 @@ namespace AnnualPartyLottery.Tests
             }
         }
 
+        [Test]
+        public void RepeatPreservesPreviousFilesAndRecoversTheNewDraw()
+        {
+            Roster(50);
+            string original, current, export, savedId;
+            byte[] originalJson, originalExcel;
+            using (var session = Open())
+            {
+                session.ConfirmEntry();
+                var draw = new LotteryController(session.Configuration, session);
+                Assert.Throws<InvalidOperationException>(() => session.StartNextSession());
+                for (int i = 0; i < 4; i++) Advance(draw, Draw(draw));
+                original = Path.Combine(session.DirectoryPath, "session.json");
+                originalJson = File.ReadAllBytes(original);
+                export = session.ExportResults();
+                originalExcel = File.ReadAllBytes(export);
+                Assert.That(session.QueryRecords().Select(r => r.PrizeName).Distinct().Count(), Is.EqualTo(4));
+                session.StartNextSession();
+                current = session.DirectoryPath;
+                Assert.That(current, Is.Not.EqualTo(Path.GetDirectoryName(original)));
+                Assert.That(session.QueryRecords(), Is.Empty);
+                Assert.Throws<ConfigurationException>(() => Open());
+                draw = new LotteryController(session.Configuration, session);
+                Assert.That(draw.CandidatesForDisplay().Count, Is.EqualTo(50));
+                Assert.That(draw.Status.Award.Id, Is.EqualTo("fourth"));
+                savedId = Draw(draw).Round.Id;
+                Assert.Throws<InvalidOperationException>(() => session.StartNextSession());
+            }
+            File.Delete(paths.Participants(false));
+            using (var session = Open())
+            {
+                Assert.That(session.DirectoryPath, Is.EqualTo(current));
+                var draw = new LotteryController(session.Configuration, session);
+                Assert.That(draw.CurrentResult.Round.Id, Is.EqualTo(savedId));
+                Assert.That(draw.Continue(savedId), Is.EqualTo(LotteryActionResult.Success));
+                for (int i = 1; i < 4; i++) Advance(draw, Draw(draw));
+                Assert.That(session.QueryRecords().Select(r => r.ParticipantId).Distinct().Count(), Is.EqualTo(24));
+                Assert.That(session.ExportResults(), Is.Not.EqualTo(export));
+                Assert.That(File.ReadAllBytes(original), Is.EqualTo(originalJson));
+                Assert.That(File.ReadAllBytes(export), Is.EqualTo(originalExcel));
+                session.StartNextSession();
+            }
+            using (var session = Open())
+            {
+                Assert.That(session.IsStarted, Is.True);
+                Assert.That(session.QueryRecords(), Is.Empty);
+                Assert.That(session.DirectoryPath, Is.Not.EqualTo(current));
+            }
+        }
+
         private ProductionSession Open() => new ProductionSession(root, settings, () => config.Load(settings));
 
         private static LotteryRoundResult Draw(LotteryController controller)

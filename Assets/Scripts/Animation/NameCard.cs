@@ -47,6 +47,14 @@ namespace AnnualPartyLottery
         public string ParticipantId { get; private set; }
         public string DisplayName => label.text;
         public Vector3 Position => root.localPosition;
+        internal Vector2 InkSize { get; private set; }
+        internal void Turn(float degrees) => root.localRotation = Quaternion.Euler(0,0,degrees);
+
+        internal void Impression(Participant person)
+        {
+            SetPerson(person);
+            label.rectTransform.sizeDelta = new Vector2(Mathf.Max(1.02f, label.text.Length * .21f), .37f);
+        }
 
         public void SetPerson(Participant participant)
         {
@@ -65,7 +73,8 @@ namespace AnnualPartyLottery
             label.ForceMeshUpdate(true);
             Vector2 size = label.textBounds.size;
             // Noto Sans SC line metrics include leading above and below the ink.
-            return new Vector2(Mathf.Max(.1f, size.x), Mathf.Max(.1f, size.y * .74f));
+            InkSize = new Vector2(Mathf.Max(.1f, size.x), Mathf.Max(.1f, size.y * .74f));
+            return InkSize;
         }
 
         internal void PoseStar(Vector3 position, float scale, float inkOpacity, float depth)

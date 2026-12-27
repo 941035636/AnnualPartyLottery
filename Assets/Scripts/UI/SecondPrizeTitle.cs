@@ -45,7 +45,7 @@ namespace AnnualPartyLottery
             rightRule = Rule(title, 1132, 0);
             var details = Place(panel, "Gift", ScreenRect);
             detailFade = details.gameObject.AddComponent<CanvasGroup>();
-            prize = ui.Label(details, "Prize", Area(675, 859, 570, 64), "", 34, Ivory);
+            prize = Gild(ui.Label(title, "Prize", ScreenRect, "", 60, Ivory), 3);
             picture = ui.Picture(Place(details, "Image Frame", ScreenRect), "Artwork", ScreenRect);
         }
 
@@ -97,15 +97,14 @@ namespace AnnualPartyLottery
             award.text = level;
             Style(theme, display, 63);
             Style(award, display, 15);
-            bool withCaption = art != null && !string.IsNullOrEmpty(gift);
             prize.text = gift;
-            prize.alignment = withCaption ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
-            Fit(prize.rectTransform, Area(withCaption ? 721 : 675, 859, 570, 64));
-            Fit((RectTransform)picture.transform.parent, Area(withCaption ? 629 : 923, 854, 74, 74));
+            Style(prize, display, 3);
+            WinnerScreen.LayoutPrizeTitle(award, prize, leftRule, rightRule);
+            Fit((RectTransform)picture.transform.parent, Area(923, 895, 74, 74));
             Display(picture, art, 1);
-            detailFade.gameObject.SetActive(art != null || !string.IsNullOrEmpty(gift));
+            detailFade.gameObject.SetActive(art != null);
 
-            Fit((RectTransform)next.transform, Area(816, 950, 288, 72));
+            Fit((RectTransform)next.transform, Area(816, art != null ? 976 : 940, 288, 72));
             var colors = originalColors;
             colors.normalColor = colors.selectedColor = colors.disabledColor = new Color32(85, 15, 17, 255);
             colors.highlightedColor = new Color32(141, 38, 29, 255);
