@@ -26,5 +26,7 @@ for main,patch,down in zip(planes(raw,1080,510,'r+'),planes(D/'patch.yuv',736,15
   b[:]=np.rint(b+(patch[i].astype(np.float32)-b)*a)
  main.flush()
 print("Composite ready",flush=True)
-ff('-f','rawvideo','-pixel_format','yuv420p','-s','1920x1080','-framerate',30,'-i',raw,'-an','-c:v','h264_mf','-profile:v',66,'-b:v',25000000,'-g',30,'-bf',0,'-pix_fmt','nv12','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart',D/'FiveGates.mp4')
+ff('-f','rawvideo','-pixel_format','yuv420p','-s','1920x1080','-framerate',30,'-i',raw,'-an','-c:v','libx264',
+   '-crf',15,'-preset','fast','-profile:v','baseline','-level:v','4.1','-maxrate','24M','-bufsize','32M',
+   '-g',30,'-bf',0,'-pix_fmt','yuv420p','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-movflags','+faststart',D/'FiveGates.mp4')
 

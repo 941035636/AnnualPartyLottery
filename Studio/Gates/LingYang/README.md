@@ -1,6 +1,6 @@
-# 五福临门 · 灵羊点福
+# 五福临门 · 金羊点福
 
-Unity 仍由 FirstPrizeFilm 播放无声的 FiveGates.mp4，由 GalaAudio 加载 WuFu-JinQue.wav。羊的三维动作已合成到影片里，播放时无需 Blender 或额外插件。Original 目录保存此次调整前的两份资源。还原时将原件分别复制到 Assets/StreamingAssets 和 Assets/Resources，保留原 .meta 文件。
+金羊与一等奖「三羊开泰」共用 `Studio/loom.py` 的 `sculpt()` 三维网格。`stride.py` 根据五个门心位置和蹄尖坐标计算腾跃轨迹，`gold.frag` 绘制金丝和卷角。Unity 的 `FirstPrizeFilm` 播放无声的 `FiveGates.mp4`，`GalaAudio` 单独播放原有配乐。
 
 | 图案 | 影片时间（秒） | 含题字配乐时间（秒） |
 |---|---:|---:|
@@ -12,20 +12,18 @@ Unity 仍由 FirstPrizeFilm 播放无声的 FiveGates.mp4，由 GalaAudio 加载
 
 ## 离线制作
 
-在 Unity 工程根目录下执行，使用 Windows、OpenGL 4.6、Blender 5.2、带 NumPy 的 Python 和支持 h264_mf 的 FFmpeg。以下 PowerShell 示例使用临时目录，以免覆盖源文件。需要约 4 GB 临时磁盘空间。
+在 Unity 工程根目录执行。需要 Windows、OpenGL、Python（NumPy、ModernGL、opencv-python）以及带 libx264 的 FFmpeg。预留约 6 GB 临时空间，运行游戏无需这些制作工具。
 
 ```powershell
 $work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $work
-Copy-Item Studio/Gates/LingYang/*.py,Studio/Gates/LingYang/Jade.wav,Studio/Gates/LingYang/lamb.npz -Destination $work
+Copy-Item Studio/Gates/LingYang/*.py -Destination $work
 $ff = (Get-Command ffmpeg.exe).Source
-# 如果修改了模型或需要更新 Blender 工程，先运行下一行
-blender --background --factory-startup --python-exit-code 1 --python "$work/lamb.py"
 python "$work/plates.py"
-python "$work/compose.py" $ff full
+python "$work/compose.py" full
 python "$work/finish.py" $ff
-python "$work/mix.py"
+& $ff -v error -xerror -i "$work/FiveGates.mp4" -f null -
 ```
 
-pose.py 设定骨骼动作与落点。lamb.py 生成 LingYang.blend 和供离线渲染的 lamb.npz。glstage.py 使用上级目录中的原始五门着色器，去掉穿门光束并将点亮方向改为从蹄下向下展开。compose.py 处理接触高光、阴影和离场金粉。finish.py 替换影片中段的局部画面并重新编码整条 17 秒影片。mix.py 使用 AI 生成的单次玉磬音效 Jade.wav，在 11.755 至 15.58 秒之间保留原配乐低频，替换高频敲击。预览将配乐跳过 3.8 秒后与影片对齐，未包含 Unity 的姓名星海、题字和结果叠层。
+`plates.py` 与 `glstage.py` 绘制第 210–359 帧五门背景。`compose.py` 合成金羊和点福高光，`finish.py` 以 `Original/FiveGates.mp4` 为底片生成 17 秒、510 帧的无声影片。检查落蹄、门饰、入画和离场后，仅将工作目录里的 `FiveGates.mp4` 更新到 `Assets/StreamingAssets`，保留原 `.meta`。旧版卡通造型文件留作历史素材，金羊无需 Blender，也无需重混 `WuFu-JinQue.wav`。
 
