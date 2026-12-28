@@ -22,7 +22,7 @@ namespace AnnualPartyLottery
         private bool firstReady, secondReady, featuredPlaying, featuredRevealed;
         private float musicMix = 1;
         private bool scorePlaying;
-        private ResourceRequest finaleScore, leaderboardSong, inkCue, starInkCue, riverScore, gatesScore, sunriseScore;
+        private ResourceRequest finaleScore, leaderboardSong, inkCue, starInkCue, riverScore, gatesScore;
         private AudioSource roundMusic;
         private Coroutine leaderboardPlayback;
         private InkTheme roundTheme;
@@ -61,9 +61,8 @@ namespace AnnualPartyLottery
                     inkCue = Resources.LoadAsync<AudioClip>("GildedInk");
                     starInkCue = Resources.LoadAsync<AudioClip>("StarInk");
                     riverScore = Resources.LoadAsync<AudioClip>("XingHe-LiuGuang");
-                    sunriseScore = Resources.LoadAsync<AudioClip>("SanYang-WanXiang");
                     gatesScore = Resources.LoadAsync<AudioClip>("WuFu-JinQue");
-                    StartCoroutine(PrepareMaster(sunriseScore, FirstPrizeScore.Render, firstPrize, FirstPrizeScore.Rate, "一等奖", "Three Suns"));
+                    StartCoroutine(PrepareFeatured(FirstPrizeScore.Render, firstPrize, FirstPrizeScore.Rate, "一等奖", "Three Suns"));
                     StartCoroutine(PrepareMaster(gatesScore, SecondPrizeScore.Render, secondPrize, SecondPrizeScore.Rate, "二等奖", "Five Gates"));
                     StartCoroutine(PrepareDuo("Plaque", "四等奖", (a, b) => { plaqueJourney = a; plaqueFinale = b; }));
                     StartCoroutine(PrepareDuo("StarRiver", "三等奖", (a, b) => { riverJourney = a; riverFinale = b; }));
@@ -121,8 +120,7 @@ namespace AnnualPartyLottery
         // A single master follows the names, film and winner animation without restarting.
         private bool StartRoundMusic(InkTheme theme, float offset)
         {
-            var request = theme == InkTheme.First ? sunriseScore :
-                theme == InkTheme.Gates ? gatesScore : theme == InkTheme.River ? riverScore : null;
+            var request = theme == InkTheme.Gates ? gatesScore : theme == InkTheme.River ? riverScore : null;
             if (request == null || !request.isDone || !settings.soundEffect) return false;
             var clip = request.asset as AudioClip;
             if (clip == null || clip.loadState != AudioDataLoadState.Loaded) return false;
@@ -227,7 +225,7 @@ namespace AnnualPartyLottery
             var theme = GildedInk.ThemeFor(awardId);
             if (HasRoundMusic(theme)) return;
             // If the master loaded late or the ink prelude was skipped, enter at the film cut.
-            if ((theme == InkTheme.First || theme == InkTheme.Gates || (theme == InkTheme.River && !afterInk)) &&
+            if ((theme == InkTheme.Gates || (theme == InkTheme.River && !afterInk)) &&
                 StartRoundMusic(theme, GildedInk.LeadFor(theme))) return;
             if (PlayFeatured(awardId, 0)) return;
             PlayCue(awardId, Cue.Gather);
