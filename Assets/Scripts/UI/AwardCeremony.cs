@@ -26,8 +26,8 @@ namespace AnnualPartyLottery
             3.3f, 5, 2.8f, 1.4f, 0, PlaqueRevealSeconds, 5, .215f);
         internal static readonly IAwardCeremony ClassicFourth =
             new Cue(PrizeShape.Sphere, "鎏金聚福", 3, 4.5f, 1.5f, .8f, 1, 1.7f, 5, .075f);
-        // RiverJourney is authored at 30 fps. At 10 s the first lamp lights.
-        // Preroll the lake at frame 419, commit at 432, then hand off at 476.
+        // RiverJourney is authored at 30 fps. The live lake takes over by 9.25 s.
+        // Commit at frame 432 and hand off to the live names at 476.
         // These are elapsed seconds; the decoder never advances the draw.
         private static readonly IAwardCeremony Third = new Cue(PrizeShape.Galaxy, "星河揽运",
             3.3f, 6.7f, 119f / 30, 13f / 30, 44f / 30, 2.7f, 4, .15f);

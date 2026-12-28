@@ -45,6 +45,8 @@ namespace AnnualPartyLottery
             internal bool Ready => !failed && player.isPrepared;
             internal bool Failed => failed;
             internal bool Visible => image.enabled;
+            internal double Seconds => player.time;
+            internal void Hold() { if (player.isPlaying) player.Pause(); }
             internal void PrepareAgain()
             {
                 if (!stopped || failed) return;
@@ -103,10 +105,15 @@ namespace AnnualPartyLottery
         }
 
         private Layer opening, sunrise;
+        private float embroideryStart = -1;
         private FirstSilkWipe resultImage;
         private TMP_FontAsset font;
         private float startTime, unveilAt, duration;
         private bool showing, unveiling;
+        private RawImage lakeStill;
+        private bool lakeOnly, writing;
+        private float lakeBlend, writingAt;
+        private Material ridgeLight;
 
         internal TMP_FontAsset PrepareTypography(LotteryConfiguration config)
         {
@@ -126,11 +133,18 @@ namespace AnnualPartyLottery
         internal bool Gates { get; set; }
         internal bool River { get; set; }
         internal bool Plaques { get; set; }
-        internal bool Available => opening != null && sunrise != null &&
+        internal bool Available => (River && lakeStill != null) || opening != null && sunrise != null &&
             (!Plaques || (!opening.Failed && !sunrise.Failed));
 
         internal void Prepare()
         {
+            if (River && lakeStill == null)
+            {
+                lakeStill = Place(transform, "Lake safety plate", ScreenRect).gameObject.AddComponent<RawImage>();
+                lakeStill.raycastTarget = false;
+                lakeStill.texture = Resources.Load<Texture2D>("RiverStill");
+                lakeStill.enabled = false;
+            }
             var introFile = Plaques ? "PlaqueJourney.mp4" : River ? "RiverJourney.mp4" : Gates ? "FiveGates.mp4" : "FirstWeave.mp4";
             var loopFile = Plaques ? "PlaqueGlory.mp4" : River ? "RiverLanterns.mp4" : Gates ? "FiveBlessings.mp4" : "FirstSunrise.mp4";
             if (opening != null)
@@ -143,8 +157,20 @@ namespace AnnualPartyLottery
                 || !File.Exists(Path.Combine(Application.streamingAssetsPath, loopFile))) return;
             var intro = Place(transform, "Embroidered Landscape", ScreenRect).gameObject.AddComponent<RawImage>();
             opening = new Layer(intro, introFile, false);
+            if (River) lakeStill.transform.SetAsLastSibling();
             resultImage = Place(transform, "Sunrise", ScreenRect).gameObject.AddComponent<FirstSilkWipe>();
             sunrise = new Layer(resultImage, loopFile, true);
+            if (River)
+            {
+                // RiverLanterns is the empty moving lake plate; all eight stars are live.
+                resultImage.SetProgress(1);
+                var shader = Resources.Load<Shader>("RiverLight");
+                if (shader != null && shader.isSupported)
+                {
+                    ridgeLight = new Material(shader);
+                    resultImage.material = ridgeLight;
+                }
+            }
         }
 
         internal bool Ready => opening != null && sunrise != null && opening.Ready && sunrise.Ready;
@@ -152,6 +178,12 @@ namespace AnnualPartyLottery
         internal bool Begin()
         {
             if (!Ready) return false;
+            if (River)
+            {
+                lakeOnly = writing = false;
+                lakeBlend = 0;
+                sunrise.Play();
+            }
             opening.Play();
             startTime = Time.unscaledTime;
             showing = true;
@@ -168,6 +200,15 @@ namespace AnnualPartyLottery
 
         internal void Unveil(float seconds)
         {
+            if (River && seconds <= 0)
+            {
+                writingAt = Time.unscaledTime;
+                writing = showing = lakeOnly = true;
+                lakeBlend = 1;
+                opening?.Hide();
+                if (sunrise != null && sunrise.Ready) sunrise.Play();
+                return;
+            }
             if (sunrise == null) return;
             sunrise.Play();
             if (Plaques && showing)
@@ -178,9 +219,7 @@ namespace AnnualPartyLottery
                 duration = AwardCeremonies.PlaqueRevealSeconds;
                 return;
             }
-            // The film ends with eight silk lanterns at their UI anchors. Keep the last
-            // frame until ShowResult switches to the matching UI on the same frame.
-            if (River && seconds > 0) return;
+            if (River) return;
             unveiling = true;
             duration = seconds;
             unveilAt = Time.unscaledTime;
@@ -192,10 +231,62 @@ namespace AnnualPartyLottery
             Update();
         }
 
+        internal void BeginLakeFallback()
+        {
+            if (!River || showing) return;
+            showing = lakeOnly = true;
+            writing = false;
+            lakeBlend = 0;
+            startTime = Time.unscaledTime;
+            if (sunrise != null && sunrise.Ready) sunrise.Play();
+        }
+
+        private void SampleLake()
+        {
+            float elapsed = Time.unscaledTime - startTime;
+            float ink = writing ? Time.unscaledTime - writingAt : -1;
+            if (!lakeOnly)
+            {
+                // Fade out before the first baked lantern. Guard both decoder and show clocks.
+                float film = Mathf.Max(elapsed, (float)opening.Seconds);
+                if (film >= 9.25f) opening.Hold();
+                if (film > 7.55f)
+                    lakeBlend = Mathf.Max(lakeBlend, Mathf.SmoothStep(0, 1, (film - 7.55f) / 1.7f));
+                opening.Display(Mathf.SmoothStep(0, 1, elapsed / 1.4f));
+                if (lakeBlend >= 1 && !sunrise.Failed && sunrise.Visible)
+                {
+                    lakeOnly = true;
+                    opening.Hide();
+                }
+            }
+            else if (!writing && lakeBlend < 1)
+                lakeBlend = Mathf.SmoothStep(0, 1, elapsed / .8f);
+            sunrise?.Display(lakeBlend);
+            if (lakeStill != null)
+            {
+                lakeStill.enabled = lakeBlend > 0 && (sunrise == null || !sunrise.Visible);
+                if (lakeStill.enabled) lakeStill.color = new Color(1, 1, 1, lakeBlend);
+            }
+            if (ridgeLight != null)
+                ridgeLight.SetFloat("_Rise", Mathf.SmoothStep(0, 1, (ink - .95f) / 1.44f));
+
+        }
+
         private void Update()
         {
+            if (River && showing)
+            {
+                SampleLake();
+                return;
+            }
             if (showing)
                 opening.Display(Mathf.SmoothStep(0, 1, (Time.unscaledTime - startTime) / 1.4f));
+            if (Plaques && embroideryStart >= 0)
+            {
+                float elapsed = Time.unscaledTime - embroideryStart;
+                resultImage.SetEmbroideryInset(Mathf.SmoothStep(0, 30, elapsed / 1.15f));
+                if (elapsed >= 1.15f) embroideryStart = -1;
+            }
             if (!unveiling) return;
             var t = duration <= 0 ? 1 : Mathf.Clamp01((Time.unscaledTime - unveilAt) / duration);
             // Keep the original moving plaque faces under the live labels.
@@ -210,18 +301,23 @@ namespace AnnualPartyLottery
                 showing = false;
                 opening.Hide();
             }
+            if (Plaques && sunrise.Visible) embroideryStart = Time.unscaledTime;
             if (sunrise.Visible) unveiling = false;
         }
 
         internal void Hide()
         {
-            showing = unveiling = false;
+            embroideryStart = -1;
+            if (Plaques && resultImage != null) resultImage.SetEmbroideryInset(0);
+            showing = unveiling = writing = false;
+            if (lakeStill != null) lakeStill.enabled = false;
             opening?.Hide();
             sunrise?.Hide();
         }
 
         private void OnDestroy()
         {
+            if (ridgeLight != null) Destroy(ridgeLight);
             opening?.Release();
             sunrise?.Release();
             if (font != null)

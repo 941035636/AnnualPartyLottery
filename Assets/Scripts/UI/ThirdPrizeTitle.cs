@@ -13,20 +13,17 @@ namespace AnnualPartyLottery
         private readonly RectTransform panel;
         private readonly RectTransform[] cards;
         private readonly TMP_Text[] names, identities;
-        private readonly TMP_Text annual, award, verse, prize, caption;
+        private readonly TMP_Text annual, award, verse, prize;
         private readonly RawImage picture;
         private readonly CanvasGroup heading, details;
         private static readonly IAwardCeremony Cue = AwardCeremonies.ForAward("third");
-        private readonly RectTransform[] lamps = new RectTransform[Count];
         private readonly GalaGlow[] inkLights = new GalaGlow[Count];
         private readonly WaterInk[] reflections = new WaterInk[Count];
         private readonly TMP_FontAsset originalFont;
         private readonly FontStyles originalStyle;
         private readonly Button next;
-        private readonly ColorBlock originalColors;
-        private readonly Color originalCaption;
-        private static float X(int i) => 414 + 364 * (i % 4);
-        private static float Y(int i) => i < 4 ? 391 : 700;
+        private static float X(int i) => RiverStars.Seat(i).x;
+        private static float Y(int i) => RiverStars.Seat(i).y;
 
         internal ThirdPrizeTitle(Transform parent, RectTransform[] slots, TMP_Text[] winners,
             TMP_Text[] identifiers, Button button)
@@ -37,16 +34,13 @@ namespace AnnualPartyLottery
             originalFont = names[0].font;
             originalStyle = names[0].fontStyle;
             next = button;
-            originalColors = next.colors;
-            caption = next.GetComponentInChildren<TMP_Text>(true);
-            originalCaption = caption.color;
 
             var ui = new UiKit(originalFont);
             panel = Place(parent, "Star River Inscription", ScreenRect);
             panel.SetSiblingIndex(cards[0].parent.GetSiblingIndex());
             var title = Place(panel, "River Heading", ScreenRect);
             heading = title.gameObject.AddComponent<CanvasGroup>();
-            annual = ui.Label(title, "Annual Title", Area(240, 12, 1440, 56), "", 36, Ivory);
+            annual = Gild(ui.Label(title, "Annual Title", Area(240, 12, 1440, 56), "", 36, Ivory));
             award = Gild(ui.Label(title, "Award", Area(700, 65, 520, 116), "", 86, Ivory));
             verse = ui.Label(title, "Verse", Area(786, 183, 348, 55), Cue.Theme, 33, Gold);
             for (int side = -1; side <= 1; side += 2)
@@ -55,20 +49,8 @@ namespace AnnualPartyLottery
                 var tip = Fill(title, "Starlight", Area(956 + side * 138, 207, 8, 8), Ivory);
                 tip.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
             }
-            // Frame 475 and the first live frame share the same artwork, scale and
-            // centre. The ring and tassels extend unequally above and below it.
-            var silk = Resources.Load<Texture2D>("RiverLantern");
             for (int i = 0; i < Count; i++)
             {
-                var lamp = lamps[i] = Place(panel, "Prayer Lantern " + (i + 1),
-                    Area(X(i) - 128, Y(i) - 120, 256, 320));
-                lamp.pivot = new Vector2(.5f, .625f);
-                Glow(lamp, "Lamplight", Part(-.25f, -.16f, 1.5f, 1.07f), new Color(1, .30f, .045f, .52f));
-                var lantern = ui.Picture(lamp, "Red Silk", ScreenRect);
-                lantern.texture = silk;
-                lantern.enabled = silk != null;
-                lantern.raycastTarget = false;
-
                 var wash = Place(panel, "Warm Ink", Area(X(i) - 172, Y(i) - 82, 344, 164));
                 inkLights[i] = wash.gameObject.AddComponent<GalaGlow>();
                 inkLights[i].raycastTarget = false;
@@ -105,7 +87,7 @@ namespace AnnualPartyLottery
             label.enableVertexGradient = true;
             label.colorGradient = new VertexGradient(new Color32(255, 251, 222, 255),
                 new Color32(255, 238, 167, 255), new Color32(244, 178, 79, 255), new Color32(255, 214, 121, 255));
-            // Keep multi-line inscriptions between the tassel and the waterline.
+            // Keep multi-line inscriptions clear of the waterline.
             float textHeight = label.enableWordWrapping ? 94 : 156;
             Fit(label.rectTransform, Part(0, (156 - textHeight) / 420, 1, textHeight / 210));
             Fit(identities[i].rectTransform, Part(0, 156f / 210, 1, 54f / 210));
@@ -121,7 +103,7 @@ namespace AnnualPartyLottery
             panel.gameObject.SetActive(true);
             annual.text = annualTitle ?? "";
             award.text = level;
-            Style(annual, display, 57);
+            Style(annual, display, 28);
             Style(award, display, 16);
             Style(verse, display, 48);
             prize.text = gift;
@@ -131,14 +113,7 @@ namespace AnnualPartyLottery
             Display(picture, art, 1);
             details.gameObject.SetActive(art != null);
 
-            Fit((RectTransform)next.transform, Area(816, 949, 288, 72));
-            var colors = originalColors;
-            colors.normalColor = colors.selectedColor = colors.disabledColor = new Color32(81, 16, 20, 255);
-            colors.highlightedColor = new Color32(142, 39, 28, 255);
-            colors.pressedColor = new Color32(57, 11, 18, 255);
-            next.colors = colors;
-            caption.color = Ivory;
-            caption.fontSizeMax = 31;
+            Fit((RectTransform)next.transform, Area(700, 932, 520, 108));
         }
 
         internal void Hide()
@@ -156,10 +131,7 @@ namespace AnnualPartyLottery
                 identities[i].fontSizeMax = 25;
                 Fit(identities[i].rectTransform, Part(.06f, .64f, .88f, .24f));
             }
-            Fit((RectTransform)next.transform, Area(782, 913, 356, 90));
-            next.colors = originalColors;
-            caption.color = originalCaption;
-            caption.fontSizeMax = 39;
+            Fit((RectTransform)next.transform, Area(700, 906, 520, 108));
         }
 
         internal void Sample(float progress, CanvasGroup[] cardFade, CanvasGroup buttonFade)
@@ -170,19 +142,10 @@ namespace AnnualPartyLottery
             heading.transform.localScale = Vector3.one * Mathf.SmoothStep(.955f, 1, seconds / .66f);
             for (int i = 0; i < Count; i++)
             {
-                // The light lifts clear of the type before the gold strokes appear.
-                // The lantern remains above its own inscription, including on restore.
-                float t = seconds - i * Cue.ResultStagger - (i < 4 ? 0 : .09f);
-                float rise = Mathf.SmoothStep(0, 1, t / .62f);
-                float drift = Mathf.Sin(rise * Mathf.PI) * Mathf.Sin(i * 2.42f + .9f);
-                var lamp = lamps[i];
-                lamp.anchoredPosition = new Vector2(9 * drift, 110 * rise) * scale;
-                lamp.localScale = Vector3.one * Mathf.Lerp(.9f, .345f, rise);
-                lamp.localRotation = Quaternion.Euler(0, 0, 4 * drift);
-
-                float ink = t - .49f;
+                float t = seconds - RiverStars.Delay(i);
+                float ink = t - .30f;
                 float wash = Mathf.SmoothStep(0, 1, (ink + .24f) / .34f);
-                inkLights[i].color = new Color(1, .47f, .085f, wash * Mathf.SmoothStep(.30f, .065f, ink / .67f));
+                inkLights[i].color = new Color(1, .64f, .19f, wash * Mathf.SmoothStep(.24f, .035f, ink / .67f));
                 cardFade[i].alpha = Mathf.SmoothStep(0, 1, ink / .24f);
                 identities[i].alpha = Mathf.SmoothStep(0, 1, (ink - .44f) / .32f);
                 var label = names[i];

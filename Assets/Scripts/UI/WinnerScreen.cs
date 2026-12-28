@@ -54,6 +54,54 @@ namespace AnnualPartyLottery
             firstFont = font;
         }
 
+        private Material resultLacquer;
+        private bool actionStyled;
+
+        private void StyleResultAction()
+        {
+            if (actionStyled) return;
+            actionStyled = true;
+            var caption = Continue.GetComponentInChildren<TMP_Text>(true);
+            var tablet = Resources.Load<Texture2D>("Brocade/Tablet");
+            if (tablet != null)
+            {
+                var face = Place(Continue.transform, "Gilt cloud border", ScreenRect).gameObject.AddComponent<RawImage>();
+                face.transform.SetAsFirstSibling();
+                face.texture = tablet;
+                face.raycastTarget = true;
+                var shader = Resources.Load<Shader>("Brocade/Brocade");
+                if (shader != null && shader.isSupported)
+                {
+                    resultLacquer = new Material(shader);
+                    resultLacquer.EnableKeyword("TABLET");
+                    face.material = resultLacquer;
+                }
+                Continue.GetComponent<GalaSurface>().enabled = false;
+                Continue.targetGraphic.enabled = false;
+                Continue.targetGraphic = face;
+                Fit(caption.rectTransform, Part(.289f, .1f, .422f, .8f));
+            }
+            var colors = Continue.colors;
+            colors.normalColor = colors.disabledColor = tablet != null ? new Color32(235, 224, 215, 255) : new Color32(98, 14, 14, 255);
+            colors.highlightedColor = colors.selectedColor = tablet != null ? Color.white : new Color(0.58f, .14f, .10f);
+            colors.pressedColor = colors.normalColor * new Color(.78f, .66f, .6f);
+            colors.colorMultiplier = 1.1f;
+            Continue.colors = colors;
+            if (firstFont != null && firstFont.HasCharacters("继续抽奖进入下一奖项查看中奖总榜重试保存进度", out uint[] _, false, true))
+            {
+                caption.font = firstFont;
+                caption.fontStyle = FontStyles.Normal;
+            }
+            caption.fontSizeMax = caption.fontSize = 35;
+            caption.alignment = TextAlignmentOptions.MidlineGeoAligned;
+            Gild(caption, 5);
+        }
+
+        private void OnDestroy()
+        {
+            if (resultLacquer != null) Destroy(resultLacquer);
+        }
+
         internal static bool HasPrizeName(string value) =>
             !string.IsNullOrWhiteSpace(value) && value.Trim() != "待配置";
 
@@ -162,6 +210,11 @@ namespace AnnualPartyLottery
             page = 0;
             award.text = result.Round.Award.Name;
             bool publicCeremony = ceremony != null;
+            if (publicCeremony)
+            {
+                StyleResultAction();
+                Fit((RectTransform)Continue.transform, Area(700, 906, 520, 108));
+            }
             bool hasPrize = !publicCeremony || HasPrizeName(result.Round.Award.Prize);
             prize.text = hasPrize ? PrizeCaption(result.Round.Award.Prize) : "";
             prizeMark.enabled = !publicCeremony && artwork == null;
