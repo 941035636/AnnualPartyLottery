@@ -20,6 +20,9 @@ namespace AnnualPartyLottery.Tests
         [UnitySetUp]
         public IEnumerator OpenMain()
         {
+            var paths = new EventPaths(Path.GetDirectoryName(Application.dataPath));
+            if (!new ConfigService(paths).ReadSettings().IsRehearsal)
+                Assert.Ignore("Manual rehearsal UI tests must not run against production records.");
             yield return SceneManager.LoadSceneAsync("Main");
             yield return null;
             screens = UnityEngine.Object.FindObjectOfType<GalaScreens>();

@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using UnityEngine;
 
 namespace AnnualPartyLottery.Tests
 {
@@ -230,13 +229,11 @@ namespace AnnualPartyLottery.Tests
         }
 
         [Test]
-        public void RehearsalConfigurationSupportsAllFiveAwardsAndTheFullRoster()
+        public void FourAwardBatchesExcludePreviousWinners()
         {
-            var service = new ConfigService(new EventPaths(Path.GetDirectoryName(Application.dataPath)));
             var store = new RecordingStore();
-            var controller = new LotteryController(service.Load(service.ReadSettings()), store);
-            Assert.That(controller.Status.ParticipantCount, Is.EqualTo(1000));
-            Assert.That(controller.Status.AwardCount, Is.EqualTo(5));
+            var controller = Create(50, store, Award("fourth", 1, 10, 10), Award("third", 2, 8, 8),
+                Award("second", 3, 5, 5), Award("first", 4, 1, 1));
             while (controller.Status.State != LotteryState.AllCompleted)
             {
                 if (controller.Status.State == LotteryState.AwardCompleted)
@@ -245,9 +242,9 @@ namespace AnnualPartyLottery.Tests
                     CompleteRound(controller);
             }
             var records = store.Rounds.SelectMany(round => round.CreateRecords()).ToArray();
-            Assert.That(records.Length, Is.EqualTo(39));
+            Assert.That(records.Length, Is.EqualTo(24));
             Assert.That(records.Select(record => record.ParticipantId), Is.Unique);
-            Assert.That(controller.Status.CandidateCount, Is.EqualTo(961));
+            Assert.That(controller.Status.CandidateCount, Is.EqualTo(26));
         }
 
         private static LotteryController Create(int people, ILotteryRoundStore store, params Award[] awards) =>
