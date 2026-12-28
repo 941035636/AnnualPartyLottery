@@ -7,21 +7,38 @@ namespace AnnualPartyLottery.Editor
 {
     public static class PhaseOne
     {
-        public static void BuildWindows() => BuildWindowsTo("Builds/Phase1");
+        [MenuItem("AnnualPartyLottery/Build Windows x64")]
+        public static void BuildWindows() => BuildWindowsTo("Builds/" +
+            (new ConfigService(new EventPaths(Directory.GetCurrentDirectory())).ReadSettings().IsRehearsal
+                ? "Phase1" : "Production"));
 
         internal static void BuildWindowsTo(string target)
         {
             var output = Path.GetFullPath(target);
+            var service = new ConfigService(new EventPaths(Directory.GetCurrentDirectory()));
+            var settings = service.ReadSettings();
+            service.Load(settings);
             Directory.CreateDirectory(output);
+            var existing = new EventPaths(output);
+            if (File.Exists(existing.Settings) &&
+                new ConfigService(existing).ReadSettings().IsRehearsal != settings.IsRehearsal)
+                throw new System.InvalidOperationException("输出目录已有其他模式的配置，请另选空目录构建。");
             var report = BuildPipeline.BuildPlayer(new[] { PhaseZero.MainScene }, Path.Combine(output, "年会抽奖.exe"),
                 BuildTarget.StandaloneWindows64, BuildOptions.None);
             if (report.summary.result != BuildResult.Succeeded)
                 throw new System.InvalidOperationException("Windows build failed.");
             Copy("Assets/Fonts/OFL.txt", "NotoSansSC-OFL.txt", output);
             Copy("Config/Settings.json", "Config/Settings.json", output);
-            Copy("Config/Awards.json", "Config/Awards.json", output);
-            Copy("Config/Awards.Production.json", "Config/Awards.Production.json", output);
-            Copy("Config/Rehearsal/Participants.xlsx", "Config/Rehearsal/Participants.xlsx", output);
+            if (settings.IsRehearsal)
+            {
+                Copy("Config/Awards.json", "Config/Awards.json", output);
+                Copy("Config/Rehearsal/Participants.xlsx", "Config/Rehearsal/Participants.xlsx", output);
+            }
+            else
+            {
+                Copy("Config/Awards.Production.json", "Config/Awards.Production.json", output);
+                Copy("Config/Participants.xlsx", "Config/Participants.xlsx", output);
+            }
             Directory.CreateDirectory(Path.Combine(output, "Resources", "Prizes"));
             Directory.CreateDirectory(Path.Combine(output, "Resources", "Music"));
         }

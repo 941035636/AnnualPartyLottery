@@ -93,7 +93,7 @@ namespace AnnualPartyLottery.Tests
         }
 
         [Test]
-        public void RestartsFromFrozenRosterBeforeCommitAfterSaveAfterAcknowledgmentAndAfterCompletion()
+        public void RestoresFrozenRosterUntilCompletionAndExportsAllWinners()
         {
             Roster(25);
             string recordId;
@@ -125,10 +125,6 @@ namespace AnnualPartyLottery.Tests
                 Assert.That(controller.Status.Award.Id, Is.EqualTo("third"));
                 for (var i = 1; i < Counts.Length; i++)
                     Advance(controller, Draw(controller));
-            }
-            using (var session = Open())
-            {
-                var controller = new LotteryController(session.Configuration, session);
                 Assert.That(controller.Status.State, Is.EqualTo(LotteryState.AllCompleted));
                 Assert.That(controller.Start(), Is.EqualTo(LotteryActionResult.InvalidState));
                 var path = session.ExportResults();
@@ -418,52 +414,75 @@ namespace AnnualPartyLottery.Tests
         }
 
         [Test]
-        public void RepeatPreservesPreviousFilesAndRecoversTheNewDraw()
+        public void RelaunchStartsFreshOnlyAfterTheFinalConfirmation()
         {
             Roster(50);
-            string original, current, export, savedId;
-            byte[] originalJson, originalExcel;
+            string firstFolder, finalRound, savedId, nextFolder;
             using (var session = Open())
             {
                 session.ConfirmEntry();
+                firstFolder = session.DirectoryPath;
                 var draw = new LotteryController(session.Configuration, session);
-                Assert.Throws<InvalidOperationException>(() => session.StartNextSession());
-                for (int i = 0; i < 4; i++) Advance(draw, Draw(draw));
-                original = Path.Combine(session.DirectoryPath, "session.json");
-                originalJson = File.ReadAllBytes(original);
-                export = session.ExportResults();
-                originalExcel = File.ReadAllBytes(export);
-                Assert.That(session.QueryRecords().Select(r => r.PrizeName).Distinct().Count(), Is.EqualTo(4));
-                session.StartNextSession();
-                current = session.DirectoryPath;
-                Assert.That(current, Is.Not.EqualTo(Path.GetDirectoryName(original)));
-                Assert.That(session.QueryRecords(), Is.Empty);
+                for (int i = 0; i < 3; i++) Advance(draw, Draw(draw));
+                finalRound = Draw(draw).Round.Id;
+            }
+            Roster(51);
+            using (var session = Open())
+            {
+                var draw = new LotteryController(session.Configuration, session);
+                Assert.That(session.WasRecovered, Is.True);
+                Assert.That(draw.Status.ParticipantCount, Is.EqualTo(50));
+                Assert.That(draw.CurrentResult.Round.Id, Is.EqualTo(finalRound));
+                Assert.That(draw.Continue(finalRound), Is.EqualTo(LotteryActionResult.Success));
+                session.ConfirmEntry();
+                Assert.That(draw.Start(), Is.EqualTo(LotteryActionResult.InvalidState));
+                Assert.That(session.QueryRecords().Select(r => r.ParticipantId).Distinct().Count(), Is.EqualTo(24));
+                // Simulate a shutdown before the leaderboard exported its workbook.
+            }
+            var original = Path.Combine(firstFolder, "session.json");
+            var originalJson = File.ReadAllBytes(original);
+            var export = Path.Combine(firstFolder, "中奖汇总.xlsx");
+            using (var session = Open())
+            {
+                Assert.That(session.IsStarted || session.WasRecovered, Is.False);
+                Assert.That(ExcelService.ReadParticipants(export).Count, Is.EqualTo(24));
+                Assert.Throws<InvalidOperationException>(() => session.ExportResults());
                 Assert.Throws<ConfigurationException>(() => Open());
-                draw = new LotteryController(session.Configuration, session);
-                Assert.That(draw.CandidatesForDisplay().Count, Is.EqualTo(50));
+            }
+            Assert.That(File.Exists(Path.Combine(firstFolder, "active-session")), Is.False);
+            var originalExcel = File.ReadAllBytes(export);
+            using (var session = Open())
+            {
+                var draw = new LotteryController(session.Configuration, session);
+                Assert.That(draw.Start(), Is.EqualTo(LotteryActionResult.InvalidState));
+                session.ConfirmEntry();
+                nextFolder = session.DirectoryPath;
+                Assert.That(nextFolder, Is.Not.EqualTo(firstFolder));
+                Assert.That(session.QueryRecords(), Is.Empty);
+                Assert.That(draw.CandidatesForDisplay().Count, Is.EqualTo(51));
                 Assert.That(draw.Status.Award.Id, Is.EqualTo("fourth"));
                 savedId = Draw(draw).Round.Id;
-                Assert.Throws<InvalidOperationException>(() => session.StartNextSession());
             }
             File.Delete(paths.Participants(false));
             using (var session = Open())
             {
-                Assert.That(session.DirectoryPath, Is.EqualTo(current));
+                Assert.That(session.DirectoryPath, Is.EqualTo(nextFolder));
                 var draw = new LotteryController(session.Configuration, session);
                 Assert.That(draw.CurrentResult.Round.Id, Is.EqualTo(savedId));
                 Assert.That(draw.Continue(savedId), Is.EqualTo(LotteryActionResult.Success));
                 for (int i = 1; i < 4; i++) Advance(draw, Draw(draw));
                 Assert.That(session.QueryRecords().Select(r => r.ParticipantId).Distinct().Count(), Is.EqualTo(24));
                 Assert.That(session.ExportResults(), Is.Not.EqualTo(export));
-                Assert.That(File.ReadAllBytes(original), Is.EqualTo(originalJson));
-                Assert.That(File.ReadAllBytes(export), Is.EqualTo(originalExcel));
-                session.StartNextSession();
             }
+            Assert.That(() => Open(), Throws.TypeOf<ConfigurationException>().With.Message.Contains("缺少"));
+            Roster(50);
             using (var session = Open())
             {
-                Assert.That(session.IsStarted, Is.True);
+                session.ConfirmEntry();
+                Assert.That(session.DirectoryPath, Is.Not.EqualTo(nextFolder));
                 Assert.That(session.QueryRecords(), Is.Empty);
-                Assert.That(session.DirectoryPath, Is.Not.EqualTo(current));
+                Assert.That(File.ReadAllBytes(original), Is.EqualTo(originalJson));
+                Assert.That(File.ReadAllBytes(export), Is.EqualTo(originalExcel));
             }
         }
 

@@ -3,7 +3,7 @@
   "companyName": "德美集团",
   "annualTitle": "2027年会盛典",
   "lotteryTitle": "幸运大抽奖",
-  "runMode": "rehearsal",
+  "runMode": "production",
   "allowRepeatWinning": false,
   "fullscreen": true,
   "resolutionWidth": 1920,

@@ -26,7 +26,20 @@ namespace AnnualPartyLottery.Tests
             Assert.That(Camera.main, Is.Not.Null);
             Assert.That(EventSystem.current, Is.Not.Null);
             var app = Object.FindObjectOfType<AppManager>();
-            Assert.That(app.Configuration.Settings.IsRehearsal, Is.True);
+            Assert.That(app.StartupError, Is.Null);
+            var screens = Object.FindObjectOfType<GalaScreens>();
+            Assert.That(screens.transform.Find("Confirm New Session"), Is.Null);
+            Assert.That(screens.transform.Find("Winner Leaderboard/New Session"), Is.Null);
+            if (!app.Configuration.Settings.IsRehearsal)
+            {
+                // Never confirm or draw into an operator's real session from a UI test.
+                Assert.That(app.Production, Is.Not.Null);
+                Assert.That(screens.transform.Find("Entry Prompt/Session/Confirm Session").gameObject.activeInHierarchy, Is.True);
+                Assert.That(app.Configuration.Participants.Count, Is.GreaterThanOrEqualTo(24));
+                Assert.That(app.Configuration.Awards.Select(x => x.totalCount), Is.EqualTo(new[] { 10, 8, 5, 1 }));
+                Assert.That(screens.transform.Find("Winner Leaderboard").GetComponentsInChildren<Button>(true), Is.Empty);
+                yield break;
+            }
             var expected = ExcelService.ReadParticipants(app.Paths.Participants(true));
             Assert.That(expected.Count, Is.GreaterThanOrEqualTo(24));
             CollectionAssert.AreEqual(expected.Select(x => x.Id),

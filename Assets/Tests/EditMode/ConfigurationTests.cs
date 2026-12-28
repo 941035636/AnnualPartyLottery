@@ -35,18 +35,14 @@ namespace AnnualPartyLottery.Tests
         }
 
         [Test]
-        public void ReadsThousandFictionalPeopleAndTwoDistinctIdsForSameName()
+        public void ProjectUsesOfficialSettingsAndASeparateRoster()
         {
             var project = new EventPaths(Path.GetDirectoryName(Application.dataPath));
             var settings = new ConfigService(project).ReadSettings();
-            var loaded = new ConfigService(project).Load(settings);
-            Assert.That(settings.IsRehearsal, Is.True);
+            Assert.That(settings.runMode, Is.EqualTo("production"));
             Assert.That(settings.allowRepeatWinning, Is.False);
-            Assert.That(loaded.Participants.Count, Is.EqualTo(1000));
-            Assert.That(loaded.Participants[0].Id, Is.EqualTo("0001"));
-            Assert.That(loaded.Participants[0].Name, Is.EqualTo(loaded.Participants[1].Name));
-            Assert.That(loaded.Participants[1].Id, Is.EqualTo("0002"));
-            Assert.That(loaded.Awards.Select(award => award.order), Is.Ordered);
+            Assert.That(project.Participants(settings.IsRehearsal),
+                Is.EqualTo(Path.Combine(project.Root, "Config", "Participants.xlsx")));
         }
 
         [Test]

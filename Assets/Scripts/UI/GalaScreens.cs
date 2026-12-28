@@ -18,8 +18,6 @@ namespace AnnualPartyLottery
 
         [SerializeField] private AppManager app;
         private EntryPrompt entry;
-        private GameObject replayDialog;
-        private TMP_Text replayDetail;
         [SerializeField] private LotteryScreen lottery;
         [SerializeField] private WinnerScreen winners;
         [SerializeField] private CanvasGroup lotteryPanel, winnerPanel;
@@ -122,7 +120,6 @@ namespace AnnualPartyLottery
                     lottery.EnableCeremony();
                     leaderboard = winners.CreateLeaderboard(transform);
                     leaderboard.Configure(exitDialog.transform, settings);
-                    BuildReplayDialog(new UiKit(cancelExit.GetComponentInChildren<TMP_Text>(true).font));
                     winners.ConfigureFirst(settings.annualTitle);
                     PlayCeremonyCue(() =>
                     {
@@ -223,11 +220,6 @@ namespace AnnualPartyLottery
 
         public void HandleHostKey(KeyCode key)
         {
-            if (replayDialog != null && replayDialog.activeSelf)
-            {
-                if (key == KeyCode.Escape) Execute(() => replayDialog.SetActive(false));
-                return;
-            }
             if (exitDialog.activeSelf && key != KeyCode.Escape && key != KeyCode.F11)
                 return;
             switch (key)
@@ -462,60 +454,15 @@ namespace AnnualPartyLottery
             Show(winnerPanel);
         }
 
-        private void BuildReplayDialog(UiKit ui)
-        {
-            var again = ui.Button(leaderboard.Panel.transform, "New Session", Area(849, 944, 222, 63), "再抽一场");
-            var shade = Fill(transform, "Confirm New Session", ScreenRect, new Color(0, 0, 0, .72f));
-            shade.raycastTarget = true;
-            replayDialog = shade.gameObject;
-            var box = Card(shade.transform, "Dialog", Area(470, 320, 980, 440), Surface);
-            Gild(ui.Label(box, "Question", Part(.06f, .11f, .88f, .19f), "再抽一场？", 50, Ivory));
-            replayDetail = ui.Label(box, "Detail", Part(.05f, .34f, .90f, .24f), "", 31, Muted, wrap: true);
-            ui.Button(box, "Cancel", Part(.10f, .67f, .37f, .20f), "返回总榜")
-                .onClick.AddListener(() => Execute(() => replayDialog.SetActive(false)));
-            ui.Button(box, "Confirm", Part(.53f, .67f, .37f, .20f), "确认新开", true)
-                .onClick.AddListener(() => Execute(StartNextSession));
-            replayDialog.SetActive(false);
-            again.onClick.AddListener(() => Execute(() =>
-            {
-                if (activePanel != leaderboard.Panel || !controller.Status.IsComplete || exitDialog.activeSelf) return;
-                replayDetail.text = "本场结果将保留。全部 " + app.Configuration.Participants.Count +
-                    " 人重新参与，\n从四等奖开始，每人每场最多中奖一次。";
-                replayDialog.SetActive(true);
-            }));
-        }
-
-        private void StartNextSession()
-        {
-            if (activePanel != leaderboard.Panel || !controller.Status.IsComplete ||
-                !replayDialog.activeSelf || exitDialog.activeSelf) return;
-            try
-            {
-                app.Production?.StartNextSession();
-            }
-            catch (System.Exception e) when (e is IOException || e is System.UnauthorizedAccessException ||
-                e is InvalidDataException || e is System.ArgumentException || e is ConfigurationException ||
-                e is System.InvalidOperationException)
-            {
-                app.Log.Write("error", "session.restart.failed", e.GetType().Name);
-                replayDetail.text = "无法新开抽奖，请检查存档和磁盘权限。原结果已保留。";
-                return;
-            }
-            var store = (ILotteryRoundStore)app.Production ?? new RehearsalRounds(app.ResultsRoot);
-            controller = new LotteryController(app.Configuration, store);
-            replayDialog.SetActive(false);
-            ceremonyPhase = CeremonyPhase.Idle;
-            weaving = inkPrelude = journeyPending = false;
-            PlayCeremonyCue(() => audioService?.LeaveFinale());
-            RefreshLottery();
-            Show(lotteryPanel);
-        }
-
         private void ShowLeaderboard()
         {
             bool finale = activePanel == winnerPanel;
-            // Rewind the opening films while the leaderboard is on screen.
-            PlayCeremonyCue(() => plaqueFilm?.Prepare());
+            if (app.Production != null)
+            {
+                var detail = exitDialog.transform.Find("Dialog/Consequence");
+                if (detail != null)
+                    detail.GetComponent<TMP_Text>().text = "本场结果已保存，重启后可开始新一场。";
+            }
             PlayCeremonyCue(leaderboard.Prepare);
             leaderboard.Show(controller.WinningHistory(), duplicateNames, finale);
             PlayCeremonyCue(() => audioService?.PlayFinale(finale));
@@ -631,7 +578,7 @@ namespace AnnualPartyLottery
         {
             if (quitting)
                 return true;
-            if (transition == null && CanLeave && (replayDialog == null || !replayDialog.activeSelf))
+            if (transition == null && CanLeave)
                 exitDialog.SetActive(true);
             return false;
         }

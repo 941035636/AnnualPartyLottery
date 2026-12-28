@@ -48,6 +48,7 @@ namespace AnnualPartyLottery
         private readonly FileStream lease;
         private Snapshot snapshot;
         private Envelope current;
+        private string completedId, completedHash;
 
         public string DirectoryPath => directory;
         public bool IsStarted => current != null;
@@ -87,12 +88,21 @@ namespace AnnualPartyLottery
                     Reload(settings.eventId);
                     if (active != null && snapshot.sessionId != active)
                         throw new InvalidDataException("Active session mismatch.");
-                    WasRecovered = true;
+                    if (snapshot.state == "completed")
+                    {
+                        // A crash can occur between the final acknowledgement and the board export.
+                        if (!Exists(Path.Combine(directory, "中奖汇总.xlsx"))) ExportResults();
+                        completedId = snapshot.sessionId;
+                        completedHash = current.sha256;
+                        current = null;
+                    }
+                    else WasRecovered = true;
                 }
-                else
+                else if (Exists(marker) || Exists(previous) || Exists(pending) || Exists(head) || Exists(intent))
+                    throw new InvalidDataException("Missing authoritative session.");
+
+                if (!IsStarted)
                 {
-                    if (Exists(marker) || Exists(previous) || Exists(pending) || Exists(head) || Exists(intent))
-                        throw new InvalidDataException("Missing authoritative session.");
                     var config = loadNew();
                     snapshot = new Snapshot
                     {
@@ -138,37 +148,37 @@ namespace AnnualPartyLottery
             intent = Path.Combine(directory, "draw.intent");
         }
 
-        // Keep the immutable roster and prizes. Publish the new pointer only after the
-        // independent journal and its revision pin have both reached disk.
-        public void StartNextSession()
+        // Only a launch that found a finished session can enter this path. Keep the
+        // previous journal active until the host confirms and all new files are durable.
+        private void ConfirmNextSession()
         {
-            EnsureOpen();
-            if (!IsStarted || snapshot.state != "completed")
-                throw new InvalidOperationException("Finish all awards before starting a new session.");
-            Reload(snapshot.eventId);
-            if (snapshot.state != "completed" || (directory == eventDirectory ? Exists(activeSession) :
-                File.ReadAllText(activeSession) != snapshot.sessionId))
-                throw new InvalidDataException("The current session changed.");
-            var next = Copy();
-            next.sessionId = Guid.NewGuid().ToString("N");
-            next.createdUtc = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-            next.revision = next.confirmed = 0;
-            next.rounds = Array.Empty<Round>();
-            next.state = "ready";
-            Validate(next, snapshot.eventId);
-            var first = Pack(next, "");
-            var folder = Path.Combine(eventDirectory, "Sessions", next.sessionId);
-            var pin = Path.Combine(Path.GetDirectoryName(head), "session-" + next.sessionId + ".head");
+            var first = snapshot;
+            try
+            {
+                Reload(first.eventId);
+                if (snapshot.state != "completed" || snapshot.sessionId != completedId ||
+                    current.sha256 != completedHash || (directory == eventDirectory ? Exists(activeSession) :
+                    File.ReadAllText(activeSession) != completedId))
+                    throw new InvalidDataException("The completed session changed.");
+            }
+            finally
+            {
+                snapshot = first;
+                current = null;
+            }
+
+            var initial = Pack(first, "");
+            var folder = Path.Combine(eventDirectory, "Sessions", first.sessionId);
+            var pin = Path.Combine(Path.GetDirectoryName(head), "session-" + first.sessionId + ".head");
             if (Directory.Exists(folder) || Exists(pin))
                 throw new IOException("Session already exists.");
             Directory.CreateDirectory(folder);
-            AtomicFile.Write(Path.Combine(folder, "initialized"), "v2:" + next.sessionId);
-            AtomicFile.Write(Path.Combine(folder, "session.json"), JsonUtility.ToJson(first));
-            AtomicFile.Write(pin, first.sha256);
-            AtomicFile.Write(activeSession, next.sessionId);
+            AtomicFile.Write(Path.Combine(folder, "initialized"), "v2:" + first.sessionId);
+            AtomicFile.Write(Path.Combine(folder, "session.json"), JsonUtility.ToJson(initial));
+            AtomicFile.Write(pin, initial.sha256);
+            AtomicFile.Write(activeSession, first.sessionId);
             BindFiles(folder, pin);
-            snapshot = next;
-            current = first;
+            current = initial;
         }
 
         public void ConfirmEntry()
@@ -176,6 +186,11 @@ namespace AnnualPartyLottery
             EnsureOpen();
             if (IsStarted)
                 return;
+            if (completedId != null)
+            {
+                ConfirmNextSession();
+                return;
+            }
             if (Exists(primary))
             {
                 Reload(snapshot.eventId);
@@ -244,6 +259,7 @@ namespace AnnualPartyLottery
         public string ExportResults()
         {
             EnsureOpen();
+            if (!IsStarted) throw new InvalidOperationException("Confirm entry before exporting results.");
             var path = Path.Combine(directory, "中奖汇总.xlsx");
             ResultWorkbook.Write(path, QueryRecords());
             return path;
