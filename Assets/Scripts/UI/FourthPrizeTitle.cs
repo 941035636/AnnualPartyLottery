@@ -12,14 +12,12 @@ namespace AnnualPartyLottery
         private readonly RectTransform panel;
         private readonly RectTransform[] cards;
         private readonly TMP_Text[] names, identities;
-        private readonly TMP_Text annual, award, verse, prize, caption;
+        private readonly TMP_Text annual, award, verse, prize;
         private readonly RawImage picture;
         private readonly CanvasGroup heading, details;
         private readonly TMP_FontAsset originalFont;
         private readonly FontStyles originalStyle;
         private readonly Button next;
-        private readonly ColorBlock originalColors;
-        private readonly Color originalCaption;
 
         internal FourthPrizeTitle(Transform parent, RectTransform[] slots, TMP_Text[] winners,
             TMP_Text[] identifiers, Button button)
@@ -30,16 +28,13 @@ namespace AnnualPartyLottery
             originalFont = names[0].font;
             originalStyle = names[0].fontStyle;
             next = button;
-            originalColors = next.colors;
-            caption = next.GetComponentInChildren<TMP_Text>(true);
-            originalCaption = caption.color;
 
             var ui = new UiKit(originalFont);
             panel = Place(parent, "Ten Plaque Inscriptions", ScreenRect);
             panel.SetSiblingIndex(cards[0].parent.GetSiblingIndex());
             var title = Place(panel, "Plaque Heading", Area(0, 0, 1920, 192));
             heading = title.gameObject.AddComponent<CanvasGroup>();
-            annual = ui.Label(title, "Annual Title", Part(.12f, .04f, .76f, .23f), "", 31, Ivory);
+            annual = Gild(ui.Label(title, "Annual Title", Part(.12f, .04f, .76f, .23f), "", 31, Ivory));
             award = Gild(ui.Label(title, "Award", Part(.25f, .265f, .50f, .49f), "", 77, Ivory));
             verse = ui.Label(title, "Verse", Part(.38f, .765f, .24f, .22f), "鎏金聚福", 31, Gold);
             for (int side = -1; side <= 1; side += 2)
@@ -93,24 +88,17 @@ namespace AnnualPartyLottery
             panel.gameObject.SetActive(true);
             annual.text = annualTitle ?? "";
             award.text = level;
-            Style(annual, display, 52);
+            Style(annual, display, 28);
             Style(award, display, 19);
             Style(verse, display, 43);
             prize.text = gift;
             Style(prize, display, 3);
             WinnerScreen.LayoutPrizeTitle(award, prize);
-            Fit((RectTransform)picture.transform.parent, Area(925, 878, 70, 70));
+            Fit((RectTransform)picture.transform.parent, Area(925, 864, 70, 70));
             Display(picture, art, 1);
             details.gameObject.SetActive(art != null);
 
-            Fit((RectTransform)next.transform, Area(816, details.gameObject.activeSelf ? 964 : 933, 288, 72));
-            var colors = originalColors;
-            colors.normalColor = colors.selectedColor = colors.disabledColor = new Color32(85, 13, 17, 255);
-            colors.highlightedColor = new Color32(147, 42, 25, 255);
-            colors.pressedColor = new Color32(52, 10, 17, 255);
-            next.colors = colors;
-            caption.color = Ivory;
-            caption.fontSizeMax = 31;
+            Fit((RectTransform)next.transform, Area(700, details.gameObject.activeSelf ? 950 : 919, 520, 108));
         }
 
         internal void Sample(float elapsed, float stagger, CanvasGroup[] cardFade, CanvasGroup buttonFade)
@@ -150,10 +138,7 @@ namespace AnnualPartyLottery
                 identities[i].fontSizeMax = 25;
                 Fit(identities[i].rectTransform, Part(.06f, .64f, .88f, .24f));
             }
-            Fit((RectTransform)next.transform, Area(782, 913, 356, 90));
-            next.colors = originalColors;
-            caption.color = originalCaption;
-            caption.fontSizeMax = 39;
+            Fit((RectTransform)next.transform, Area(700, 906, 520, 108));
         }
     }
 }

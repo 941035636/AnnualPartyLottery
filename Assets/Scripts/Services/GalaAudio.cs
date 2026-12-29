@@ -140,6 +140,33 @@ namespace AnnualPartyLottery
             return true;
         }
 
+        internal void LeaveRound()
+        {
+            if (!HasRoundMusic(InkTheme.River) || !roundMusic.isPlaying)
+            {
+                StopRoundMusic();
+                return;
+            }
+            var tail = roundMusic;
+            roundMusic = null;
+            roundTheme = InkTheme.None;
+            featuredPlaying = featuredRevealed = false;
+            StartCoroutine(FadeRiver(tail));
+        }
+
+        private IEnumerator FadeRiver(AudioSource tail)
+        {
+            float gain = tail.volume;
+            float start = Time.unscaledTime;
+            while (tail.isPlaying && Time.unscaledTime - start < .85f)
+            {
+                tail.volume = Mathf.SmoothStep(gain, 0, (Time.unscaledTime - start) / .85f);
+                yield return null;
+            }
+            tail.Stop();
+            Destroy(tail);
+        }
+
         internal void StopRoundMusic()
         {
             if (roundMusic == null || roundMusic.clip == null) return;
@@ -244,11 +271,11 @@ namespace AnnualPartyLottery
             var theme = GildedInk.ThemeFor(awardId);
             if (HasRoundMusic(theme))
             {
-                // Correct a delayed save at the transition, before the winner names animate.
+                // Keep the river crescendo continuous even when the save takes extra frames.
                 var timing = AwardCeremonies.ForAward(awardId);
                 float at = GildedInk.LeadFor(theme) + timing.GatherSeconds +
                     timing.ChargeSeconds + timing.PeakSeconds + timing.FocusSeconds;
-                if (Mathf.Abs(roundMusic.time - at) > .1f) roundMusic.time = at;
+                if (theme != InkTheme.River && Mathf.Abs(roundMusic.time - at) > .1f) roundMusic.time = at;
                 return;
             }
             PlayAmbient();
@@ -370,7 +397,7 @@ namespace AnnualPartyLottery
                 (roundMusic == null || !roundMusic.isPlaying)) featuredPlaying = false;
             bool roundActive = roundMusic != null && roundMusic.isPlaying;
             musicMix = Mathf.MoveTowards(musicMix, featuredPlaying ? 0f : scorePlaying ? .43f : 1f,
-                Time.unscaledDeltaTime * (roundActive ? 8f : featuredPlaying ? 1.65f : scorePlaying ? 4f : 1.1f));
+                Time.unscaledDeltaTime * (roundActive ? (roundTheme == InkTheme.River ? .52f : 8f) : featuredPlaying ? 1.65f : scorePlaying ? 4f : 1.1f));
             current.pitch = charging && !scorePlaying ? 1 + lift : 1;
             if (fade == null)
                 current.volume = settings.musicVolume * musicMix * (charging ? gain : 1f);

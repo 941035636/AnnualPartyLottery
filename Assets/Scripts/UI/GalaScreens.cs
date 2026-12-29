@@ -54,6 +54,10 @@ namespace AnnualPartyLottery
             prizeKey == "third" ? riverFilm : prizeKey == "fourth" ? plaqueFilm : null;
         private string ScoreKey => ceremony == AwardCeremonies.ClassicFourth ? "fourth-classic" : prizeKey;
         private bool weaving, inkPrelude, journeyPending;
+        private RiverStars riverStars;
+        private float liftTime, inkStarted;
+        private bool lifting, signing, hiddenForLake;
+        private int liftFrame;
         private InkTheme inkTheme;
         private float inkLead;
 
@@ -120,7 +124,14 @@ namespace AnnualPartyLottery
                     lottery.EnableCeremony();
                     leaderboard = winners.CreateLeaderboard(transform);
                     leaderboard.Configure(exitDialog.transform, settings);
-                    winners.ConfigureFirst(settings.annualTitle);
+                    var heading = settings.annualTitle.Trim();
+                    var company = (settings.companyName ?? "").Trim();
+                    if (company.Length > 0 && !heading.Contains(company))
+                    {
+                        int afterYear = heading.Length >= 4 && int.TryParse(heading.Substring(0, 4), out _) ? 4 : 0;
+                        heading = heading.Insert(afterYear, company);
+                    }
+                    winners.ConfigureFirst(heading);
                     PlayCeremonyCue(() =>
                     {
                         var stage = Place(transform, "First Prize Film", ScreenRect);
@@ -139,9 +150,15 @@ namespace AnnualPartyLottery
                         plaqueFilm = plaques.gameObject.AddComponent<FirstPrizeFilm>();
                         plaqueFilm.Plaques = true;
                         displayFont = firstFilm.PrepareTypography(config);
-                        winners.ConfigureFirst(settings.annualTitle, displayFont);
+                        winners.ConfigureFirst(heading, displayFont);
                         leaderboard.Typography(displayFont);
                     });
+                    // Keep the stars above the lottery panel, below the actual saved names.
+                    var sky = Place(transform, "River stars", ScreenRect);
+                    sky.SetSiblingIndex(winnerPanel.transform.GetSiblingIndex());
+                    riverStars = sky.gameObject.AddComponent<RiverStars>();
+                    riverStars.raycastTarget = false;
+                    riverStars.enabled = false;
                     // Start preparing the opening act before the first input.
                     if (plaqueFilm != null && controller.Status.Award?.Id == "fourth")
                         PlayCeremonyCue(() => plaqueFilm.Prepare());
@@ -189,8 +206,53 @@ namespace AnnualPartyLottery
                 entry.Confirm.onClick.AddListener(() => Execute(ConfirmEntry));
         }
 
+        private void TickRiver()
+        {
+            if (signing)
+            {
+                float ink = Time.unscaledTime - inkStarted;
+                riverStars.Sample(RiverStars.EndAt + ink, ink);
+                if (ink >= ceremony.RevealSeconds) signing = false;
+                return;
+            }
+            if (!lifting)
+            {
+                if (prizeKey != "third" || ceremonyPhase < CeremonyPhase.Gathering ||
+                    ceremonyPhase > CeremonyPhase.Compressing) return;
+                float elapsed = Time.unscaledTime - ceremonyStarted - inkLead;
+                if (elapsed < RiverStars.StartAt) return;
+                StartLift();
+            }
+            if (liftFrame == Time.frameCount) return;
+            liftFrame = Time.frameCount;
+            // A decoder or disk stall must not consume the flight in a single frame.
+            liftTime = Mathf.Min(RiverStars.EndAt, liftTime + Mathf.Min(.10f, Time.unscaledDeltaTime));
+            riverStars.Sample(liftTime, -1);
+            if (!weaving)
+            {
+                lotteryPanel.alpha = 1 - Mathf.SmoothStep(0, 1, (liftTime - RiverStars.StartAt) / .8f);
+                if (lotteryPanel.alpha <= 0 && sphere != null && !hiddenForLake)
+                {
+                    hiddenForLake = true;
+                    sphere.ShowStage(false);
+                }
+            }
+        }
+
+        private void StartLift()
+        {
+            riverStars.ResetFlight();
+            lifting = true;
+            hiddenForLake = false;
+            liftTime = RiverStars.StartAt;
+            liftFrame = Time.frameCount;
+            if (riverFilm != null) PlayCeremonyCue(riverFilm.BeginLakeFallback);
+            app.Log.Write("info", "river.lift", weaving ? "journey" : "lake fallback");
+        }
+
         private void Update()
         {
+            if (riverStars != null && (lifting || signing || prizeKey == "third")) TickRiver();
             leaderboard?.Tick();
             if (sphere != null && sphere.Effects != null)
                 audioService?.SetCharge(sphere.Effects.PitchLift, sphere.Effects.AudioGain);
@@ -390,6 +452,13 @@ namespace AnnualPartyLottery
             else
             {
                 ceremonyPhase = CeremonyPhase.Protected;
+                if (lifting)
+                {
+                    lifting = false;
+                    riverStars.enabled = false;
+                    lotteryPanel.alpha = 1;
+                    riverFilm?.Hide();
+                }
                 if (weaving)
                 {
                     lotteryPanel.alpha = 1;
@@ -408,7 +477,21 @@ namespace AnnualPartyLottery
             if (automatic)
             {
                 PlayCeremonyCue(() => audioService?.PlayBurst(ScoreKey));
-                if (weaving)
+                if (prizeKey == "third" && riverStars != null)
+                {
+                    // The result is already durable. Only the presentation waits for the last star.
+                    if (!lifting) StartLift();
+                    revealDeadline = Time.unscaledTime + (RiverStars.EndAt - liftTime) + 4f;
+                    while (liftTime < RiverStars.EndAt)
+                    {
+                        // Allow for slow frames while the river is still advancing.
+                        if (liftFrame == Time.frameCount)
+                            revealDeadline = Time.unscaledTime + (RiverStars.EndAt - liftTime) + 4f;
+                        yield return null;
+                    }
+                    app.Log.Write("info", "river.landed", $"flight meshes={riverStars.FlightFrames}");
+                }
+                else if (weaving)
                 {
                     lotteryPanel.alpha = 0;
                     PlayCeremonyCue(() => AwardFilm.Unveil(ceremony.BurstSeconds));
@@ -440,6 +523,12 @@ namespace AnnualPartyLottery
 
         private void ShowWinnerPanel()
         {
+            if (lifting)
+            {
+                lifting = false;
+                signing = true;
+                inkStarted = Time.unscaledTime;
+            }
             ceremonyPhase = CeremonyPhase.Results;
             var status = controller.Status;
             var label = !automatic || status.AwardRemaining > 0 ? "继续抽奖" :
@@ -511,7 +600,7 @@ namespace AnnualPartyLottery
             var result = controller.Continue(controller.Status.Round.Id);
             if (result == LotteryActionResult.Success)
             {
-                if (automatic) audioService?.StopRoundMusic();
+                if (automatic) audioService?.LeaveRound();
                 ceremonyPhase = CeremonyPhase.Idle;
                 if (automatic && controller.Status.IsComplete)
                 {

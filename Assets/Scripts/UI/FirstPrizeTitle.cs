@@ -10,11 +10,9 @@ namespace AnnualPartyLottery
     internal sealed class FirstPrizeTitle
     {
         private readonly RectTransform panel, leftRule, rightRule;
-        private readonly TMP_Text theme, award, prize, winner, identity, caption;
+        private readonly TMP_Text theme, award, prize, winner, identity;
         private readonly RawImage artwork;
         private readonly Button next;
-        private readonly ColorBlock originalColors;
-        private readonly Color originalCaption;
         private readonly CanvasGroup titleFade, detailFade;
         private readonly TMP_FontAsset originalFont;
         private readonly FontStyles originalStyle;
@@ -30,13 +28,10 @@ namespace AnnualPartyLottery
             leaf = Place(name.transform, "Gold Leaf", ScreenRect).gameObject.AddComponent<GoldLeaf>();
             leaf.raycastTarget = false;
             next = button;
-            originalColors = button.colors;
-            caption = button.GetComponentInChildren<TMP_Text>(true);
-            originalCaption = caption.color;
 
             var ui = new UiKit(originalFont);
             panel = Place(parent, "First Prize Inscription", ScreenRect);
-            theme = ui.Label(panel, "Annual Title", Area(240, 92, 1440, 102), "", 54, Ivory);
+            theme = Gild(ui.Label(panel, "Annual Title", Area(240, 92, 1440, 102), "", 54, Ivory));
             var title = Place(panel, "Award Inscription", ScreenRect);
             titleFade = title.gameObject.AddComponent<CanvasGroup>();
             award = Gild(ui.Label(title, "Award", Area(725, 207, 470, 188), "", 114, Ivory), 19);
@@ -70,7 +65,7 @@ namespace AnnualPartyLottery
         internal void Show(string annualTitle, TMP_FontAsset font, string level, string gift, Texture picture)
         {
             panel.gameObject.SetActive(true);
-            Typeset(theme, font, annualTitle ?? "", 70);
+            Typeset(theme, font, annualTitle ?? "", 30);
             Typeset(award, font, level, 19);
             Typeset(winner, font, winner.text, winner.text.Length <= 2 ? 32 : winner.text.Length == 3 ? 16 : 8);
             winner.fontSizeMax = 268;
@@ -92,14 +87,7 @@ namespace AnnualPartyLottery
             Fit((RectTransform)artwork.transform.parent, Area(905, 755, 110, 110));
             Display(artwork, picture, 1);
 
-            Fit((RectTransform)next.transform, Area(816, 940, 288, 72));
-            var colors = originalColors;
-            colors.normalColor = colors.selectedColor = colors.disabledColor = new Color32(85, 15, 17, 255);
-            colors.highlightedColor = new Color32(141, 38, 29, 255);
-            colors.pressedColor = new Color32(64, 10, 12, 255);
-            next.colors = colors;
-            caption.color = Ivory;
-            caption.fontSizeMax = 31;
+            Fit((RectTransform)next.transform, Area(700, 912, 520, 108));
         }
 
         internal void Hide()
@@ -114,10 +102,7 @@ namespace AnnualPartyLottery
             winner.rectTransform.localScale = Vector3.one;
             Fit(identity.rectTransform, Part(.06f, .64f, .88f, .24f));
             identity.fontSizeMax = 25;
-            Fit((RectTransform)next.transform, Area(782, 913, 356, 90));
-            next.colors = originalColors;
-            caption.color = originalCaption;
-            caption.fontSizeMax = 39;
+            Fit((RectTransform)next.transform, Area(700, 906, 520, 108));
         }
 
         internal void Sample(float t, CanvasGroup cardFade, CanvasGroup buttonFade)

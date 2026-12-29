@@ -6,6 +6,8 @@ namespace AnnualPartyLottery
     internal sealed class NameCard
     {
         private static readonly int Tint = Shader.PropertyToID("_Color");
+        private static readonly Color NearGold = new Color32(255, 236, 166, 255);
+        private static readonly Color FarGold = new Color32(255, 194, 88, 255);
         private readonly Transform root;
         private readonly TextMeshPro label;
         private readonly MeshRenderer plate;
@@ -32,6 +34,9 @@ namespace AnnualPartyLottery
             label = text.AddComponent<TextMeshPro>();
             label.font = font;
             label.fontStyle = FontStyles.Bold;
+            // Multiply the depth tint by a soft gold gradient along each glyph.
+            var lowerEdge = new Color32(249, 199, 122, 255);
+            label.colorGradient = new VertexGradient(Color.white, Color.white, lowerEdge, lowerEdge);
             label.alignment = TextAlignmentOptions.Center;
             label.enableAutoSizing = true;
             label.fontSizeMin = 1.25f;
@@ -81,7 +86,8 @@ namespace AnnualPartyLottery
         {
             root.localPosition = position;
             root.localScale = Vector3.one * scale;
-            var ink = Color.Lerp(new Color(1f, .98f, .91f), new Color(.99f, .79f, .48f), depth);
+            if (!label.enableVertexGradient) label.enableVertexGradient = true;
+            var ink = Color.Lerp(NearGold, FarGold, depth);
             ink.a = inkOpacity;
             if (ink != textColor)
             {
@@ -101,6 +107,7 @@ namespace AnnualPartyLottery
         {
             root.localPosition = position;
             root.localScale = Vector3.one * scale;
+            if (label.enableVertexGradient) label.enableVertexGradient = false;
             float opacity = highlight ? fade : Mathf.Round(fade * 12) / 12;
             var ink = highlight ? new Color(1, .98f, .85f, opacity) :
                 new Color(1, .91f, .72f, Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.13f, .88f, opacity)) * textOpacity);

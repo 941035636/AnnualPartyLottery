@@ -11,6 +11,15 @@ namespace AnnualPartyLottery
         private SilkRim rim;
         private float progress;
 
+        private float embroideryInset;
+
+        internal void SetEmbroideryInset(float pixels)
+        {
+            if (Mathf.Approximately(embroideryInset, pixels)) return;
+            embroideryInset = pixels;
+            SetVerticesDirty();
+        }
+
         internal void SetProgress(float value)
         {
             progress = value;
@@ -32,6 +41,30 @@ namespace AnnualPartyLottery
         {
             if (progress >= 1)
             {
+                if (embroideryInset > 0)
+                {
+                    // Only the outer gutters of the fourth-prize film move. Leave the
+                    // central quad and both gilded card borders at their native UVs.
+                    vh.Clear();
+                    var box = rectTransform.rect;
+                    const int steps = 24;
+                    for (int side = 0; side < 2; side++)
+                    for (int j = 0; j <= steps; j++)
+                    {
+                        float t = (side == 0 ? j : steps-j) / (float)steps;
+                        float source = 170f*t;
+                        float dest = source + embroideryInset*Mathf.Sin(Mathf.PI*t);
+                        float u = side == 0 ? source/1920 : 1-source/1920;
+                        float x = box.xMin + box.width*(side == 0 ? dest/1920 : 1-dest/1920);
+                        int n = vh.currentVertCount;
+                        vh.AddVert(new Vector2(x,box.yMin), color, new Vector2(u,0));
+                        vh.AddVert(new Vector2(x,box.yMax), color, new Vector2(u,1));
+                        if (n == 0) continue;
+                        vh.AddTriangle(n-2,n-1,n);
+                        vh.AddTriangle(n,n-1,n+1);
+                    }
+                    return;
+                }
                 base.OnPopulateMesh(vh);
                 return;
             }
