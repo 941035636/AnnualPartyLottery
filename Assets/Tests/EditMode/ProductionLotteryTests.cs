@@ -486,6 +486,49 @@ namespace AnnualPartyLottery.Tests
             }
         }
 
+        [Test]
+        public void MissingActiveSessionCannotReopenFourthAward()
+        {
+            Roster(42);
+            string eventFolder;
+            using (var session = Open())
+            {
+                session.ConfirmEntry();
+                eventFolder = session.DirectoryPath;
+                var draw = new LotteryController(session.Configuration, session);
+                for (int i = 0; i < Counts.Length; i++) Advance(draw, Draw(draw));
+            }
+
+            string activeFolder;
+            string[] winners;
+            using (var session = Open())
+            {
+                session.ConfirmEntry();
+                activeFolder = session.DirectoryPath;
+                var draw = new LotteryController(session.Configuration, session);
+                var fourth = Draw(draw);
+                winners = fourth.Winners.Select(person => person.Id).ToArray();
+                Advance(draw, fourth);
+            }
+
+            var pointer = Path.Combine(eventFolder, "active-session");
+            File.Move(pointer, pointer + ".missing");
+            Assert.That(() => Open(), Throws.TypeOf<ConfigurationException>().With.Message.Contains("场次索引丢失"));
+            Assert.That(File.Exists(pointer), Is.False);
+
+            File.Move(pointer + ".missing", pointer);
+            using (var session = Open())
+            {
+                Assert.That(session.DirectoryPath, Is.EqualTo(activeFolder));
+                var draw = new LotteryController(session.Configuration, session);
+                Assert.That(draw.Status.Award.Id, Is.EqualTo("third"));
+                CollectionAssert.AreEquivalent(winners, session.QueryRecords().Select(r => r.ParticipantId));
+                var candidates = draw.CandidatesForDisplay();
+                Assert.That(candidates.Count, Is.EqualTo(32));
+                Assert.That(candidates.Select(person => person.Id).Intersect(winners), Is.Empty);
+            }
+        }
+
         private ProductionSession Open() => new ProductionSession(root, settings, () => config.Load(settings));
 
         private static LotteryRoundResult Draw(LotteryController controller)

@@ -47,9 +47,8 @@ namespace AnnualPartyLottery
             {
                 if (settings.musicVolume > 0 && (app.Production != null || settings.automaticCeremony))
                     leaderboardSong = Resources.LoadAsync<AudioClip>("QiZhiShangDeZhongGuo");
-                StartCoroutine(Load(app, "Welcome", clip => { ambient = clip; if (current.clip == ambientDefault) PlayAmbient(); }));
+                StartCoroutine(Load(app, "Welcome", clip => ambient = clip));
                 StartCoroutine(Load(app, "Rolling", clip => rolling = clip));
-                PlayAmbient();
             }
             if (settings.soundEffect)
             {
@@ -140,31 +139,18 @@ namespace AnnualPartyLottery
             return true;
         }
 
-        internal void LeaveRound()
+        // Do not let a previous reveal, crossfade or master track carry into the next draw.
+        internal void EnterStandby()
         {
-            if (!HasRoundMusic(InkTheme.River) || !roundMusic.isPlaying)
-            {
-                StopRoundMusic();
-                return;
-            }
-            var tail = roundMusic;
-            roundMusic = null;
-            roundTheme = InkTheme.None;
-            featuredPlaying = featuredRevealed = false;
-            StartCoroutine(FadeRiver(tail));
-        }
-
-        private IEnumerator FadeRiver(AudioSource tail)
-        {
-            float gain = tail.volume;
-            float start = Time.unscaledTime;
-            while (tail.isPlaying && Time.unscaledTime - start < .85f)
-            {
-                tail.volume = Mathf.SmoothStep(gain, 0, (Time.unscaledTime - start) / .85f);
-                yield return null;
-            }
-            tail.Stop();
-            Destroy(tail);
+            StopRoundMusic();
+            if (fade != null) StopCoroutine(fade);
+            fade = null;
+            current.Stop();
+            previous.Stop();
+            current.clip = previous.clip = null;
+            effects.Stop();
+            featuredPlaying = featuredRevealed = scorePlaying = false;
+            musicMix = 1;
         }
 
         internal void StopRoundMusic()

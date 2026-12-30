@@ -70,6 +70,13 @@ namespace AnnualPartyLottery
             return new LotteryConfiguration(settings, participants, Array.AsReadOnly(awards), digest);
         }
 
+        internal Award[] ReadProductionTitles()
+        {
+            var awards = ReadAwards(paths.ProductionAwards);
+            ProductionRules.ValidateAwards(awards, false);
+            return awards;
+        }
+
         private Award[] ReadAwards(string path)
         {
             string json = ReadJson(path, "奖项");

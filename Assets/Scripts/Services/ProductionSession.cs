@@ -79,7 +79,14 @@ namespace AnnualPartyLottery
                     if (!Exists(primary)) throw new InvalidDataException("Missing active session.");
                 }
                 else
+                {
+                    // Only the first draw session lives directly in the event folder.
+                    // Falling back to it after a relaunch could reopen an unfinished award.
+                    var sessions = Path.Combine(eventDirectory, "Sessions");
+                    if (Exists(sessions) && Directory.EnumerateFileSystemEntries(sessions).Any())
+                        throw new ConfigurationException("正式场次索引丢失，无法确认抽奖进度。已暂停开奖，请保留存档并联系技术人员。");
                     BindFiles(eventDirectory, Path.Combine(root, "production-" + settings.eventId.ToLowerInvariant() + ".head"));
+                }
                 var probe = Path.Combine(directory, "write-probe");
                 AtomicFile.Write(probe, "ok");
                 File.Delete(probe);

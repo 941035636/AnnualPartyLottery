@@ -3,6 +3,7 @@ Shader "AnnualParty/StarRiverLight"
     Properties
     {
         [PerRendererData] _MainTex ("Moving lake", 2D) = "black" {}
+        _Journey ("Journey", 2D) = "black" {}
         _Rise ("Ridge light", Range(0,1)) = 0
     }
     SubShader
@@ -26,8 +27,10 @@ Shader "AnnualParty/StarRiverLight"
                 return o;
             }
             sampler2D _MainTex;
+            sampler2D _Journey;
             float4 _MainTex_TexelSize;
             float _Rise;
+            float4 _Flow; // elapsed show time and remaining river strength
             half4 frag(v2f i):SV_Target
             {
                 float2 uv = i.uv;
@@ -43,9 +46,24 @@ Shader "AnnualParty/StarRiverLight"
                 float a = i.tint.a;
                 // The mist opens from the river mouth towards the edges.
                 float cut = smoothstep(0,1, 1.6*a-.36*span-.24*abs(uv.y-.47)*1.85);
+                // Retain the actual filmed gold and crimson strands. The travelling
+                // shimmer changes their light, never their silhouette or centre line.
+                if (_Flow.y > 0 && uv.y < .56)
+                {
+                    half3 shot = tex2D(_Journey,uv).rgb;
+                    float water = smoothstep(.12,.54,shot.r-shot.b+.12) * smoothstep(.22,.76,shot.r);
+                    water *= smoothstep(488,655,y) * (1 - smoothstep(914,1080,y));
+                    float downstream = (uv.x*.68 - uv.y)*17 - _Flow.x*3.6;
+                    float ripple = .5 + .5*sin(downstream + 2.2*shot.g);
+                    float shimmer = .5 + .5*sin(2.7*downstream + shot.r*13);
+                    float glints = ripple*ripple * shimmer;
+                    half3 stream = shot * (.52 + .17*ripple + .3*glints);
+                    stream += half3(.16,.116,.053)*glints;
+                    lake = lerp(lake,stream,water * _Flow.y);
+                }
                 float seam = 4*cut*(1-cut);
                 float horizon = exp2(-85*(uv.y-.51)*(uv.y-.51));
-                lake += seam*horizon*half3(.26,.16,.056);
+                lake += seam*horizon*half3(.135,.094,.042);
                 float2 dy = float2(0,2.6*_MainTex_TexelSize.y);
                 half edge = lake.r - .5*(tex2D(_MainTex,uv+dy).r + tex2D(_MainTex,uv-dy).r);
                 float front = smoothstep(0,.32,1.34*_Rise-span);

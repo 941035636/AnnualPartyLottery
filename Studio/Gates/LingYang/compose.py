@@ -60,7 +60,7 @@ def stamp(img,t,quality):
     if left+600<=0 or left>=img.shape[1] or top+480<=0 or top>=img.shape[0]:return
     centre=np.array([x,y])/1.5
     if quality:
-        tile=.16*exposure(t-.0019,centre)+.68*exposure(t,centre)+.16*exposure(t+.0019,centre)
+        tile=.22*exposure(t-.0027,centre)+.56*exposure(t,centre)+.22*exposure(t+.0027,centre)
     else:
         tile=exposure(t,centre)
     # Fine reflected light and a soft, mobile penumbra behind the sculpture.
@@ -93,7 +93,7 @@ def glimmer(img,t):
 
 def render(i,quality=True):
     pic=np.fromfile(D/f'plate{i}.rgb','uint8').reshape(1104,2880,3)
-    t=i/30
+    t=i/60
     if 7.41<t<11.69:
         glimmer(pic,t)
         stamp(pic,t,quality)
@@ -102,7 +102,7 @@ def render(i,quality=True):
 if __name__=='__main__':
     if sys.argv[1:]==['full']:
         with open(D/'patch.rgb','wb') as out:
-            for i in range(210,360):
+            for i in range(420,720):
                 render(i).tofile(out)
                 if i%30==0:print(i,flush=True)
     else:

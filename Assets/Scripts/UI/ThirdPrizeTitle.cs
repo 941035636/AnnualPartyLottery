@@ -22,8 +22,10 @@ namespace AnnualPartyLottery
         private readonly TMP_FontAsset originalFont;
         private readonly FontStyles originalStyle;
         private readonly Button next;
-        private static float X(int i) => RiverStars.Seat(i).x;
-        private static float Y(int i) => RiverStars.Seat(i).y;
+        private readonly RectTransform[] lamps = new RectTransform[Count];
+        private readonly SilkLantern[] silks = new SilkLantern[Count];
+        private static float X(int i) => 414 + 364 * (i % 4);
+        private static float Y(int i) => i < 4 ? 391 : 700;
 
         internal ThirdPrizeTitle(Transform parent, RectTransform[] slots, TMP_Text[] winners,
             TMP_Text[] identifiers, Button button)
@@ -49,8 +51,20 @@ namespace AnnualPartyLottery
                 var tip = Fill(title, "Starlight", Area(956 + side * 138, 207, 8, 8), Ivory);
                 tip.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
             }
+            // Frame 475 and the first live frame share the same artwork, scale and
+            // centre. The ring and tassels extend unequally above and below it.
+            var silk = Resources.Load<Texture2D>("RiverLantern");
             for (int i = 0; i < Count; i++)
             {
+                var lamp = lamps[i] = Place(panel, "Prayer Lantern " + (i + 1),
+                    Area(X(i) - 128, Y(i) - 120, 256, 320));
+                lamp.pivot = new Vector2(.5f, .625f);
+                Glow(lamp, "Lamplight", Part(-.25f, -.16f, 1.5f, 1.07f), new Color(1, .30f, .045f, .52f));
+                var lantern = silks[i] = Place(lamp, "Red Silk", ScreenRect).gameObject.AddComponent<SilkLantern>();
+                lantern.texture = silk;
+                lantern.enabled = silk != null;
+                lantern.raycastTarget = false;
+
                 var wash = Place(panel, "Warm Ink", Area(X(i) - 172, Y(i) - 82, 344, 164));
                 inkLights[i] = wash.gameObject.AddComponent<GalaGlow>();
                 inkLights[i].raycastTarget = false;
@@ -87,7 +101,7 @@ namespace AnnualPartyLottery
             label.enableVertexGradient = true;
             label.colorGradient = new VertexGradient(new Color32(255, 251, 222, 255),
                 new Color32(255, 238, 167, 255), new Color32(244, 178, 79, 255), new Color32(255, 214, 121, 255));
-            // Keep multi-line inscriptions clear of the waterline.
+            // Keep multi-line inscriptions between the tassel and the waterline.
             float textHeight = label.enableWordWrapping ? 94 : 156;
             Fit(label.rectTransform, Part(0, (156 - textHeight) / 420, 1, textHeight / 210));
             Fit(identities[i].rectTransform, Part(0, 156f / 210, 1, 54f / 210));
@@ -142,10 +156,21 @@ namespace AnnualPartyLottery
             heading.transform.localScale = Vector3.one * Mathf.SmoothStep(.955f, 1, seconds / .66f);
             for (int i = 0; i < Count; i++)
             {
-                float t = seconds - RiverStars.Delay(i);
-                float ink = t - .30f;
-                float wash = Mathf.SmoothStep(0, 1, (ink + .24f) / .34f);
-                inkLights[i].color = new Color(1, .64f, .19f, wash * Mathf.SmoothStep(.24f, .035f, ink / .67f));
+                float t = seconds - i * Cue.ResultStagger - (i < 4 ? 0 : .09f);
+                // Lift the silk first. The knot and fringe follow the changing direction.
+                float breeze = Mathf.Sin(i * 2.42f + .9f);
+                float rise = Mathf.SmoothStep(0, 1, t / (.68f + .035f * breeze));
+                float arc = Mathf.Sin(rise * Mathf.PI);
+                float settle = Mathf.SmoothStep(0, 1, (t - .64f) / .39f);
+                var lamp = lamps[i];
+                lamp.anchoredPosition = new Vector2(10 * breeze * arc, 115 * rise - 5 * settle) * scale;
+                lamp.localScale = Vector3.one * Mathf.Lerp(.9f, .345f, rise);
+                lamp.localRotation = Quaternion.Euler(0, 0, 3.8f * breeze * arc);
+                silks[i].Swing(t, breeze);
+
+                float ink = t - .47f;
+                float wash = Mathf.SmoothStep(0, 1, (ink + .25f) / .35f);
+                inkLights[i].color = new Color(1, .52f, .12f, wash * Mathf.SmoothStep(.28f, .045f, ink / .72f));
                 cardFade[i].alpha = Mathf.SmoothStep(0, 1, ink / .24f);
                 identities[i].alpha = Mathf.SmoothStep(0, 1, (ink - .44f) / .32f);
                 var label = names[i];
@@ -184,6 +209,42 @@ namespace AnnualPartyLottery
             label.UpdateVertexData(TMP_VertexDataUpdateFlags.Vertices | TMP_VertexDataUpdateFlags.Colors32);
         }
 
+        // Keep the painted lamp rigid. Bend only the fringe below the lower gold rim.
+        private sealed class SilkLantern : RawImage
+        {
+            private float sway;
+
+            internal void Swing(float time, float breeze)
+            {
+                float u = Mathf.Clamp01(time / 1.28f);
+                float next = u >= 1 ? 0 : .064f * breeze * Mathf.Sin(u * Mathf.PI) * Mathf.Sin(8.6f * u);
+                if (Mathf.Approximately(sway, next)) return;
+                sway = next;
+                SetVerticesDirty();
+            }
+
+            protected override void OnPopulateMesh(VertexHelper vh)
+            {
+                if (sway == 0) { base.OnPopulateMesh(vh); return; }
+                vh.Clear();
+                var box = rectTransform.rect;
+                // RiverLantern.png has a 600 px shade and 360 px of knots and fringe.
+                for (int j = -1; j <= 6; j++)
+                {
+                    float u = Mathf.Max(0, j / 6f);
+                    float v = j < 0 ? 1 : .375f * (1 - u);
+                    float y = box.yMin + v * box.height;
+                    float x = box.width * sway * u * u;
+                    int n = vh.currentVertCount;
+                    vh.AddVert(new Vector2(box.xMin + x, y), color, new Vector2(0, v));
+                    vh.AddVert(new Vector2(box.xMax + x, y), color, new Vector2(1, v));
+                    if (j < 0) continue;
+                    vh.AddTriangle(n - 2, n - 1, n);
+                    vh.AddTriangle(n, n - 1, n + 1);
+                }
+            }
+        }
+
         // Project thin strips of the original SDF onto the water. No duplicate text
         // objects or extra identities. Leave this region clear for disambiguation.
         private sealed class WaterInk : MaskableGraphic
@@ -196,7 +257,7 @@ namespace AnnualPartyLottery
             {
                 info = text;
                 phase = slot * 3.1f + time * 5;
-                fade = Mathf.SmoothStep(0, .27f, (time - .38f) / .47f);
+                fade = Mathf.SmoothStep(0, .27f, (time - .61f) / .44f);
                 SetVerticesDirty();
             }
 

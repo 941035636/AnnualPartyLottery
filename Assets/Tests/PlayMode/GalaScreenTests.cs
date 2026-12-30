@@ -38,7 +38,6 @@ namespace AnnualPartyLottery.Tests
             var winner = screens.GetComponentInChildren<WinnerScreen>(true);
             var sphere = UnityEngine.Object.FindObjectOfType<NameSphere>();
             var audio = UnityEngine.Object.FindObjectOfType<GalaAudio>();
-            Assert.That(audio.GetComponents<AudioSource>().Any(source => source.clip?.name == "Welcome"), Is.True);
             yield return WaitFor(() => lottery.gameObject.activeInHierarchy && lottery.Draw.IsInteractable());
             Assert.That(Label(lottery.Draw.transform, "Caption").text, Is.EqualTo("开始抽奖"));
             Assert.That(lottery.transform.Find("Statistics Panel").gameObject.activeSelf, Is.False);
@@ -50,6 +49,7 @@ namespace AnnualPartyLottery.Tests
             var seen = new HashSet<string>();
             foreach (var award in app.Configuration.Awards)
             {
+                Assert.That(audio.GetComponents<AudioSource>().Any(source => source.isPlaying || source.clip != null), Is.False);
                 Assert.That(Label(lottery.transform, "Award Name").text, Is.EqualTo(award.name));
                 int displayed = 0;
                 while (displayed < award.totalCount)

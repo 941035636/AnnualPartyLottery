@@ -105,6 +105,19 @@ namespace AnnualPartyLottery
         internal static bool HasPrizeName(string value) =>
             !string.IsNullOrWhiteSpace(value) && value.Trim() != "待配置";
 
+        // Old sessions may have frozen a placeholder. Never change the saved award or records.
+        private readonly Dictionary<string, string> legacyTitles = new Dictionary<string, string>();
+
+        internal void LoadLegacyTitles(ConfigService config)
+        {
+            legacyTitles.Clear();
+            foreach (var item in config.ReadProductionTitles())
+                if (HasPrizeName(item.prize)) legacyTitles[item.id] = item.prize;
+        }
+
+        internal string DisplayPrize(LotteryAward item) =>
+            !HasPrizeName(item.Prize) && legacyTitles.TryGetValue(item.Id, out var title) ? title : item.Prize;
+
         // Use two plain-text labels so configured gift names cannot inject TMP markup.
         // Both labels share the heading's animation, with space reserved for the side rules.
         internal static void LayoutPrizeTitle(TMP_Text award, TMP_Text gift, RectTransform left = null,
@@ -215,8 +228,7 @@ namespace AnnualPartyLottery
                 StyleResultAction();
                 Fit((RectTransform)Continue.transform, Area(700, 906, 520, 108));
             }
-            bool hasPrize = !publicCeremony || HasPrizeName(result.Round.Award.Prize);
-            prize.text = hasPrize ? PrizeCaption(result.Round.Award.Prize) : "";
+            prize.text = PrizeCaption(DisplayPrize(result.Round.Award));
             prizeMark.enabled = !publicCeremony && artwork == null;
             prizeImage.gameObject.SetActive(artwork != null);
             Display(prizeImage, artwork, 1);

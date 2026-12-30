@@ -59,7 +59,35 @@ vec3 pose(){
  float up=smoothstep(-.23,3.15,u);
  return vec3(538.-92.*up-29.*k,314.-117.*up-29.*sin(PI*up)+2.5*cos(u*1.3),.36+.198*up+.239*k);
 }
+#ifdef THREE_SUNS
+// Only the first-prize opening drives the live 3D lofts. The same root and
+// spine transform is applied to the mesh, its silk filaments and wind trails.
+uniform vec4 placement;  // page centre, scale, pitch
+uniform vec4 carriage;   // yaw, neck, arch, tail
+vec3 leapPose(vec3 p,int bone){
+ float neck=1.-smoothstep(115.,190.,p.y);
+ if(bone==0){
+  float tail=boxcar(511.,548.,573.,615.,p.x)*boxcar(183.,210.,242.,264.,p.y);
+  p.xy=vec2(513.,235.)+turn(carriage.w*tail)*(p.xy-vec2(513.,235.));
+  p.xy=vec2(298.,153.)+turn(carriage.y*neck)*(p.xy-vec2(298.,153.));
+  // Keep the two attendants' smaller horn silhouettes.
+  if(actor==0)p.xy=mix(p.xy,vec2(302,69)+(p.xy-vec2(302,69))*.79,neck*smoothstep(301.,357.,p.x));
+  if(actor==1)p.xy=mix(p.xy,vec2(299,65)+(p.xy-vec2(299,65))*vec2(.85,.97),neck*smoothstep(302.,364.,p.x));
+ }
+ p.y+=carriage.z*boxcar(311.,391.,391.,476.,p.x)*(1.-neck);
+ p.xy-=vec2(391,215);
+ p.xz=turn(carriage.x)*p.xz;
+ p.xy=turn(placement.w)*p.xy*placement.z*(1190./(1190.-p.z));
+ if(actor==0)p.x=-p.x;
+ p.xy+=placement.xy;
+ p.z=clamp(.61-float(actor)*.12-p.z*.0019,.02,.99);
+ return p;
+}
+#endif
 vec3 arrange(vec3 p,int bone){
+#ifdef THREE_SUNS
+ if(mode==0)return leapPose(p,bone);
+#endif
  float j=t-born(), k=flight();
  bool looped=mode==1;
  float u=smoothstep(.04,actor==0?2.66:actor==1?3.24:3.9,j);

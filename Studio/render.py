@@ -1,7 +1,8 @@
-"""Render the Three Suns plate and the looping winner background. Usage: python render.py 1 [frames in seconds, prefix L for loop] / final."""
+"""Render the Three Suns plate and the looping winner background. Usage: python render.py 1 [frames in seconds, prefix L for loop] / weave (opening only) / final."""
 from pathlib import Path
 import os,sys,subprocess,time,math,moderngl as gl,numpy as np
 from loom import sculpt
+from leap import Leap
 from ranges import profiles_texture
 from pines import strokes
 root=Path(__file__).resolve().parent
@@ -11,7 +12,7 @@ W,H=int(1920*scale),int(1080*scale)
 def load(f):return (root/f).read_text(encoding='utf-8')
 ctx=gl.create_standalone_context(require=330)
 print('Rendering via',ctx.info['GL_RENDERER'],W,H,flush=True)
-common=load("base.glsl")+load('stage.glsl')
+common=load("base.glsl")+"#define THREE_SUNS\n"+load("stage.glsl")
 ranges=profiles_texture()
 relief=ctx.texture((ranges.shape[1],ranges.shape[0]),4,ranges.tobytes(),dtype='f4')
 relief.repeat_x=relief.repeat_y=False
@@ -29,7 +30,9 @@ final=program(flat,load('post.frag'))
 post=rect(final)
 body=program(load('stag.vert'),load('stag.frag'))
 v,i=sculpt()
-ram=ctx.vertex_array(body,[(ctx.buffer(v.tobytes()),'3f 3f 3f 2f','pos','axis','uvr','style')],index_buffer=ctx.buffer(i.tobytes()))
+leap=Leap(v)
+skin=ctx.buffer(v.tobytes(),dynamic=True)
+ram=ctx.vertex_array(body,[(skin,'3f 3f 3f 2f','pos','axis','uvr','style')],index_buffer=ctx.buffer(i.tobytes()))
 thread=program(load('thread.vert'),load('thread.frag'))
 u=np.repeat(np.linspace(0,1,1192),2)
 grid=np.stack([u,np.tile([-1,1],len(u)//2)],1).astype('f')
@@ -68,7 +71,16 @@ def frame(clock,loop=False):
         yarn.render(gl.TRIANGLE_STRIP,instances=144)
     for n in range(3):
         if loop and n!=2 or not loop and (clock<[7.18,8.55,9.86][n]):continue
-        for p in [body,thread,dust]:p['actor']=n
+        if loop:
+            skin.write(v.tobytes())
+        else:
+            posed, placement, carriage = leap.sample(n,clock)
+            skin.write(posed.tobytes())
+        for p in (body,thread,dust):
+            p['actor']=n
+            if not loop:
+                p['placement']=placement
+                p['carriage']=carriage
         ctx.enable(gl.BLEND)
         thread['pass']=1
         yarn.render(gl.TRIANGLE_STRIP,instances=279 if n==2 else 83)
@@ -91,8 +103,9 @@ def frame(clock,loop=False):
     return out.read(components=3,alignment=1)
 def args():
     return [ff,'-y','-loglevel','error','-f','rawvideo','-s',f'{W}x{H}','-pixel_format','rgb24','-framerate','30','-i','-']
-if sys.argv[2]=='final':
+if sys.argv[2] in ('weave','final'):
     for loop,stem,frames in [(False,'FirstWeave',510),(True,'FirstSunrise',300)]:
+        if loop and sys.argv[2]=='weave':break
         cmd=args()+['-vf','scale=1920:1080:flags=lanczos:out_color_matrix=bt709,format=yuv420p','-c:v','libx264','-crf','15','-preset','fast','-profile:v','baseline','-bf','0','-level:v','4.1','-g','30','-maxrate','24M','-bufsize','32M','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-movflags','+faststart','-an',str(root/(stem+'.mp4'))]
         start=time.time()
         with subprocess.Popen(cmd,stdin=subprocess.PIPE) as enc:

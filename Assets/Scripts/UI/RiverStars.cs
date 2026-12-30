@@ -13,10 +13,10 @@ namespace AnnualPartyLottery
         private float clock, reveal = -1, scale;
         private Vector2 origin;
         internal const float StartAt = 8.1f;
-        internal const float EndAt = 20.65f;
+        internal const float EndAt = 18.95f;
         private const float FirstLift = 10.52f;
-        private const float Interval = .62f;
-        private const float RiseTime = 3.32f;
+        private const float Interval = .51f;
+        private const float RiseTime = 2.96f;
         private const float Tau = Mathf.PI * 2f;
 
         internal static Vector2 Seat(int i) => new Vector2(414 + 364 * (i % 4), i < 4 ? 391 : 700);
@@ -35,62 +35,53 @@ namespace AnnualPartyLottery
         }
 
         private static float Ease(float t) => Mathf.SmoothStep(0, 1, t);
-        // Perspective along a bend in the river, from the mountain pass to the foreground.
+        // Follow the foreground reach of RiverJourney at 8 s. Only launch points
+        // and glints are projected here; the film itself supplies the river.
         private static Vector2 Current(float u, float bank)
         {
-            float span = 18 + 336 * u;
-            float x = 960 - (90 + 300*u) * Mathf.Sin(u * 8.7f) + span * bank;
-            return new Vector2(x, 528 + 480*u + bank * 15*u);
+            return new Vector2(263 + u * (1170 - 357*u) + bank * (88 + 121*u),
+                568 + 485*u);
         }
 
-        private static readonly float[] Reach = { .29f,.19f,.39f,.53f,.87f,.784f,.707f,.62f };
-        private static readonly float[] Bank = { -.96f,.27f,.61f,.91f,-.46f,-.28f,-.29f,.18f };
+        // Same moving nib in the star mesh and the inscription's glyph colours.
+        internal static float BrushX(float hand) =>
+            -148 + 296 * Ease((hand - .18f) / .68f);
+
+        private static readonly float[] Reach = { .17f,.32f,.49f,.64f,.39f,.56f,.73f,.87f };
+        private static readonly float[] Bank = { -.38f,.12f,.49f,.77f,-.75f,-.49f,.01f,.44f };
         private static Vector2 Launch(int i) => Current(Reach[i], Bank[i]);
 
         private static Vector2 Flight(int i, float age)
         {
             // Ease out of the current before turning upward, then unfurl like a brush stroke.
+            float time = FirstLift + Interval * Order[i] + age;
             if (age < 0) return Current(Reach[i] - .105f * Ease(-age / 1.28f), Bank[i]);
             Vector2 start = Launch(i), end = Seat(i);
             Vector2 apex = end + new Vector2(35 * Mathf.Sin(i*2.7f+.4f), (i < 4 ? -128 : -175) + 21*Mathf.Sin(i*4));
-            float u = Ease(age / RiseTime);
+            // Earlier lights have more time to climb. Ease into a shallow drifting arc.
+            float climb = RiseTime + (7 - Order[i]) * .23f;
+            float u = Ease(age / climb);
             float bow = (i%4 < 2 ? -1 : 1) * (68 + 24*Mathf.Cos(i*2));
             Vector2 p = Vector2.Lerp(start, apex, u);
             p.x += bow * Mathf.Sin(Mathf.PI*u) + 30*Mathf.Sin(Tau*u)*Mathf.Cos(i);
-            p.y += 7*u*Mathf.Sin(age*2.1f+i);
-            float time = FirstLift + Interval * Order[i] + age;
-            float land = Ease((time - 18.76f - .048f*i) / 1.42f);
+            float phase = age * (1.03f + .07f * (i%4)) + i*2.4f;
+            float drift = Ease((u - .45f) / .55f);
+            p.x += drift * (36*Mathf.Sin(phase) + 12*Mathf.Sin(phase*.55f+i));
+            p.y += drift * (16*Mathf.Cos(phase*.86f) + 6*Mathf.Sin(phase*1.52f));
+            float land = Ease((time - (EndAt - 1.89f) - .048f*i) / 1.42f);
             return Vector2.Lerp(p, end, land);
         }
 
         private void DrawRiver(VertexHelper mesh)
         {
-            float tide = Ease((clock - StartAt) / 1.45f) * (1 - Ease((clock - 16.6f) / 4.6f));
+            float tide = Ease((clock - 8.2f) / 1.1f) * (1 - Ease((clock - (EndAt - 4)) / 3.8f));
             if (tide <= 0) return;
-            // Broken gold and blue-green filaments. Let dark water show between them.
-            Color jade = new Color(.23f,.77f,.76f);
-            for (int j=0;j<13;j++)
-            {
-                float bank = (j-6)/6f;
-                Vector2 prev = Current(0,bank);
-                for (int n=1;n<=96;n++)
-                {
-                    float u = n/96f;
-                    float drift = 15*u - 1.48f*clock + j*.8f;
-                    Vector2 p = Current(u, bank + .055f*Mathf.Sin(drift));
-                    float wave = .5f + .5f*Mathf.Cos(drift + j*2.5f);
-                    float a = tide * Ease((clock-StartAt-u*2.4f)/.86f) * Mathf.Sqrt(Mathf.Max(0,Mathf.Sin(u*Mathf.PI)));
-                    if (j%3==0) Line(mesh,prev,p,13+44*u,jade,.063f*a);
-                    Line(mesh,prev,p,1.15f+u,j%3==1 ? jade : Honey,a*(.055f+.38f*wave*wave));
-                    prev=p;
-                }
-            }
             for (int j=0;j<164;j++)
             {
                 float u = Mathf.Repeat(j*.618034f + clock*.109f,1);
                 float a = tide * Mathf.Sin(u*Mathf.PI) * (.31f+.28f*Mathf.Sin(j+clock*3));
                 Vector2 p = Current(u,Mathf.Sin(j*73.2f)*1.08f);
-                Halo(mesh,p,5+24*u,1.2f+u,Honey,a*Ease((clock-StartAt-u*2.4f)/.86f));
+                Halo(mesh,p,2+5*u,1.3f+u,Honey,a*Ease((clock-StartAt-u*2.4f)/.86f));
             }
         }
 
@@ -106,7 +97,7 @@ namespace AnnualPartyLottery
             {
                 float age = clock - FirstLift - Interval * Order[i];
                 float hand = reveal < 0 ? -1 : reveal - Delay(i);
-                float light = Ease((age + 1.28f) / 1.48f) * (1 - Ease((hand - .28f) / .46f));
+                float light = Ease((age + 1.28f) / 1.48f) * (1 - Ease((hand - .68f) / .28f));
                 if (light <= 0) continue;
                 Vector2 river = Flight(i, Mathf.Min(age,0));
                 for (int k = 0; k < 3; ++k)
@@ -125,12 +116,15 @@ namespace AnnualPartyLottery
                     }
                 }
                 Vector2 p = Flight(i, age);
-                float settle = Ease((clock - 20.18f - .048f * i) / .36f);
+                float settle = Ease((clock - (EndAt - .47f) - .048f * i) / .36f);
                 p.y += (1 - Ease((hand + .08f) / .4f)) * settle * 5 * Mathf.Sin(clock * 2.1f + i);
-                // The star opens horizontally into the first brush strokes.
-                float sweep = Ease((hand - .18f) / .55f);
-                p.x += 106 * sweep;
-                float trail = light * (1 - Ease((age - RiseTime + .20f) / .80f));
+                // Draw back to the start of the name, then sweep through the glyphs.
+                float sweep = Ease((hand - .18f) / .68f);
+                float draw = Ease((hand + .08f) / .26f);
+                p.x += draw * BrushX(hand);
+                p.y -= 14 * Mathf.Sin(draw * Mathf.PI) + 6 * Mathf.Sin(sweep * Tau);
+                float trail = light * (1 - Ease((clock - (EndAt - .95f)) / .85f)) *
+                    Mathf.Lerp(1, .24f, Ease((age - RiseTime) / 1.2f));
                 if (trail > 0 && age > -1.2f)
                 {
                     Vector2 last = p, lastVeil = p;
@@ -153,9 +147,9 @@ namespace AnnualPartyLottery
                     float seed = n * 2.39996f + i * 1.7f;
                     float u = Mathf.Repeat(.53f * age + n * .618034f, 1);
                     float dust = Mathf.Sin(u * Mathf.PI);
-                    float spread = 9 + 39*u + 32*sweep;
+                    float spread = 9 + 39*u - 7*sweep;
                     Vector2 q = Flight(i, age - u * 1.18f * (1-settle));
-                    q += new Vector2(Mathf.Sin(seed + u) * spread + 110*sweep*Mathf.Cos(seed),
+                    q += new Vector2(Mathf.Sin(seed + u) * spread + draw*(BrushX(hand) - 46*u*sweep),
                         Mathf.Cos(seed) * spread * .64f + 18*u);
                     Halo(mesh, q, 1.3f + 1.6f*dust, 1.2f + dust, Pearl, dust * light * .76f);
                 }
@@ -166,7 +160,7 @@ namespace AnnualPartyLottery
                     Vector2 q = new Vector2(Mathf.Lerp(river.x,p.x,.7f) + 10*Mathf.Sin(n*21.7f+clock),river.y + 4*n);
                     Halo(mesh, q, 12 + shimmer*49, 2, Honey, shimmer * light * (1-u) * .78f * (1-Ease((age-1.2f)/2.45f)));
                 }
-                float size = .48f + .68f*Ease((age+.18f)/1.02f) - .16f * settle + .075f*Mathf.Sin(3*clock+i) + .5f*Mathf.Sin(sweep * Mathf.PI);
+                float size = .48f + .68f*Ease((age+.18f)/1.02f) - .16f * settle + .075f*Mathf.Sin(3*clock+i) - .44f*draw + .12f*Mathf.Sin(sweep * Mathf.PI);
                 Halo(mesh,p,120*size,100*size,Honey,.21f*light);
                 Halo(mesh,p,55*size,48*size,Honey,.48f*light);
                 Halo(mesh,p,21*size,21*size,Honey,.95f*light);
